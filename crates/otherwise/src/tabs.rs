@@ -76,6 +76,9 @@ impl Tab {
     pub fn document(&self) -> ipc::Document {
         self.identity.0
     }
+    pub fn media_active(&self) -> bool {
+        self.renderer.as_ref().is_some_and(|r| r.media_active)
+    }
     pub fn set_authenticator(&mut self, auth: std::sync::Arc<dyn crate::webauthn::Authenticator>) {
         self.authenticator = Some(auth);
     }

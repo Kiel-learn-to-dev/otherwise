@@ -61,6 +61,7 @@ impl Realm {
             NativeFunction::from_fn_ptr(call),
         )?;
         self.sweep = self.eval(include_str!("dom.js"))?.as_callable();
+        crate::media::attach_elements(&mut self.cx)?;
         Ok(())
     }
     pub fn collect_detached(&mut self) -> JsResult<usize> {

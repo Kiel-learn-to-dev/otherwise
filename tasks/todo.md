@@ -100,4 +100,4 @@ Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Ch
 
 - [x] **E1** Bộ MSE thuần Rust, bộ đệm hữu hạn, backpressure và đồng hồ âm thanh chủ. Test append, remove, abort, quota, seek, underrun, ẩn video và mất thiết bị. media · M · dep D9
 - [x] **E2** Crate FFI `winmedia` nạp động Media Foundation, D3D11 và WASAPI có RAII guard và kiểm tra mất thiết bị. winmedia, docs/decisions/010-media.md · M · dep E1
-- [ ] **E3** Gắn `MediaSource`, `SourceBuffer`, `HTMLMediaElement` vào JS và báo `media_active` về host. script, otherwise, tests · M · dep E1,E2
+- [x] **E3** Gắn `MediaSource`, `SourceBuffer`, `HTMLMediaElement` vào JS và báo `media_active` về host. script, otherwise, tests · M · dep E1,E2

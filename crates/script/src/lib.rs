@@ -4,6 +4,7 @@ use boa_engine::{Context, JsNativeError, JsResult, JsValue, Source};
 mod crypto;
 mod fetch;
 mod jobs;
+mod media;
 use std::{rc::Rc, time::Instant};
 pub struct Realm {
     jobs: Rc<jobs::Jobs>,
@@ -27,6 +28,7 @@ impl Realm {
             .build()?;
         jobs::install(&mut cx, jobs.clone())?;
         crypto::install(&mut cx)?;
+        media::install(&mut cx)?;
         let limits = cx.runtime_limits_mut();
         limits.set_loop_iteration_limit(100_000);
         limits.set_recursion_limit(64);
@@ -50,10 +52,20 @@ impl Realm {
         self.cx.run_jobs()?;
         result
     }
+    pub fn media_active(&self) -> bool {
+        media::any_active(&self.cx)
+    }
     pub fn next_timer(&self) -> Option<Instant> {
-        self.jobs.next()
+        let timer = self.jobs.next();
+        if self.media_active() {
+            let media_tick = Instant::now() + std::time::Duration::from_millis(50);
+            Some(timer.map_or(media_tick, |t| t.min(media_tick)))
+        } else {
+            timer
+        }
     }
     pub fn tick(&mut self, now: Instant) -> JsResult<bool> {
+        media::advance_all(&self.cx, now);
         self.jobs.tick(&mut self.cx, now)
     }
 }

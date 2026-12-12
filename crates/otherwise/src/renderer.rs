@@ -129,7 +129,7 @@ fn storage_reply(
     }
 }
 
-type LayoutResult = (Pipes, Option<(engine::paint::List, bool)>);
+type LayoutResult = (Pipes, Option<(engine::paint::List, bool, bool)>);
 pub struct Renderer {
     layout: Option<Receiver<LayoutResult>>,
     pipes: Option<Pipes>,
@@ -143,6 +143,7 @@ pub struct Renderer {
     cancel: std::sync::Arc<crate::webauthn::Cancellation>,
     ready: bool,
     pub timers: bool,
+    pub media_active: bool,
 }
 impl Renderer {
     pub fn launch(exe: &Path, doc: Document) -> io::Result<Self> {
@@ -179,6 +180,7 @@ impl Renderer {
             result,
             ready: false,
             timers: false,
+            media_active: false,
             child,
         };
         let mut input = renderer
@@ -443,8 +445,9 @@ impl Renderer {
                 Ok((pipes, frame)) => {
                     self.pipes = Some(pipes);
                     self.layout = None;
-                    let (frame, timers) = frame.ok_or(io::ErrorKind::InvalidData)?;
+                    let (frame, timers, media) = frame.ok_or(io::ErrorKind::InvalidData)?;
                     self.timers = timers;
+                    self.media_active = media;
                     if frame.width == width {
                         return Ok(Some(frame));
                     }
@@ -471,10 +474,14 @@ impl Renderer {
                     .and_then(|_| output.recv_timeout(Duration::from_secs(5)).ok())
                     .and_then(|bytes| {
                         let (&flag, body) = bytes.split_first()?;
-                        if flag > 1 {
+                        if flag > 3 {
                             return None;
                         }
-                        Some((crate::frame::decode(body, width)?, flag == 1))
+                        Some((
+                            crate::frame::decode(body, width)?,
+                            (flag & 1) != 0,
+                            (flag & 2) != 0,
+                        ))
                     });
                 let _ = tx.try_send(((input, output, pending), frame));
             })?;

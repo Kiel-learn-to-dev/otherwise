@@ -250,12 +250,13 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
                 Ok(w) => w,
                 Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {
-                    if let Runtime::Script(r) = &mut runtime {
+                    if let Runtime::Script(r) = &mut runtime
+                        && r.tick(Instant::now()).map_err(|_| Error::Size)?
+                    {
                         runs += 1;
                         if runs > 4096 {
                             return Err(Error::Size);
                         }
-                        r.tick(Instant::now()).map_err(|_| Error::Size)?;
                     }
                     continue;
                 }
@@ -295,10 +296,10 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
         let list = runtime
             .read(|doc| engine::paint::build(doc, width))?
             .ok_or(Error::Size)?;
-        let mut bytes = vec![u8::from(
-            runtime.deadline().is_some()
-                || matches!(&runtime, Runtime::Script(r) if r.fetching() || r.webauthn_pending()),
-        )];
+        let timers = runtime.deadline().is_some()
+            || matches!(&runtime, Runtime::Script(r) if r.fetching() || r.webauthn_pending());
+        let media = matches!(&runtime, Runtime::Script(r) if r.media_active());
+        let mut bytes = vec![u8::from(timers) | (u8::from(media) << 1)];
         bytes.extend(crate::frame::encode(&list));
         send(&mut io::stdout().lock(), id, Kind::Frame, &bytes)?;
     }
