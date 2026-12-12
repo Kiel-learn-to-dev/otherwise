@@ -5,12 +5,20 @@
   const roots=new WeakMap(), hosts=new WeakMap(), modes=new WeakMap();
   const weak = [], deref = Function.prototype.call.bind(WeakRef.prototype.deref);
   const listeners = new WeakMap();
+  const paths = new WeakMap();
+  const captureOf = options => typeof options === "boolean" ? options : !!options?.capture;
   class Event {
     constructor(type, init = {}) {
       this.type = String(type);
+      this.eventPhase = 0;
+      this.composed = !!init.composed;
       this.bubbles = !!init.bubbles;
       this.cancelable = !!init.cancelable;
       this.defaultPrevented = false;
+    }
+    composedPath() {
+      const state = paths.get(this);
+      return state ? state.path.slice(state.start).map(entry => entry.node) : [];
     }
     preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
     stopImmediatePropagation() { this.immediate = this.stopped = true; }
@@ -20,35 +28,58 @@
     constructor() { listeners.set(this, []); }
     addEventListener(type, fn, options) {
       if (typeof fn !== "function") return;
-      const list = listeners.get(this);
-      if (list.some(l => l.type === type && l.fn === fn)) return;
+      const list = listeners.get(this), capture = captureOf(options);
+      if (list.some(l => l.type === type && l.fn === fn && l.capture === capture)) return;
       if (list.length >= 256) throw new RangeError("Listener limit");
-      list.push({type, fn, once: !!options?.once});
+      list.push({type, fn, capture, once: !!options?.once});
     }
-    removeEventListener(type, fn) {
-      const list = listeners.get(this);
-      const i = list.findIndex(l => l.type === type && l.fn === fn);
+    removeEventListener(type, fn, options) {
+      const list = listeners.get(this), capture = captureOf(options);
+      const i = list.findIndex(l => l.type === type && l.fn === fn && l.capture === capture);
       if (i >= 0) list.splice(i, 1);
     }
     dispatchEvent(event) {
-      if (!(event instanceof Event) || event.currentTarget) throw new TypeError("Invalid event");
-      event.target = this;
+      if (!(event instanceof Event) || paths.has(event)) throw new TypeError("Invalid event");
       event.immediate = event.stopped = false;
-      const path = [this];
-      if (event.bubbles) for(let n=this.parentNode; n; n=n.parentNode) path.push(n);
-      try {
-        for (const target of path) {
-          event.currentTarget = target;
-          const list = listeners.get(target);
-          for (const l of list.slice()) {
-            if (l.type !== event.type || !list.includes(l)) continue;
-            if (l.once) target.removeEventListener(l.type, l.fn);
-            l.fn.call(target, event);
-            if (event.immediate) break;
-          }
-          if (event.stopped) break;
+      const path = [];
+      let target = this, start = 0;
+      for (let node = this; node; node = parents.get(node)) {
+        path.push({node, target, start});
+        while (hosts.has(node) && event.composed) {
+          if (modes.get(node) === "closed") start = path.length;
+          node = target = hosts.get(node);
+          path.push({node, target, start});
         }
-      } finally { event.currentTarget = null; }
+      }
+      function invoke(entry, capture) {
+        const {node, target, start} = entry;
+        paths.set(event, {path, start});
+        event.target = target;
+        event.currentTarget = node;
+        event.eventPhase = node === target ? 2 : capture ? 1 : 3;
+        const list = listeners.get(node);
+        for (const l of list.slice()) {
+          if (l.capture !== capture || l.type !== event.type || !list.includes(l)) continue;
+          if (l.once) list.splice(list.indexOf(l), 1);
+          l.fn.call(node, event);
+          if (event.immediate) break;
+        }
+      }
+      try {
+        for (let i = path.length - 1; i > 0 && !event.stopped; --i) invoke(path[i], true);
+        if (!event.stopped) {
+          invoke(path[0], true);
+          if (!event.immediate) invoke(path[0], false);
+        }
+        for (let i = 1; i < path.length && !event.stopped; ++i) {
+          if (event.bubbles || path[i].node === path[i].target) invoke(path[i], false);
+        }
+      } finally {
+        paths.delete(event);
+        event.target = target;
+        event.currentTarget = null;
+        event.eventPhase = 0;
+      }
       return !event.defaultPrevented;
     }
   }

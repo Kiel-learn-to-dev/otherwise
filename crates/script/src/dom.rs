@@ -242,3 +242,22 @@ fn shadow_boundaries() {
     r.eval("(()=>{const h=document.createElement('div'), s=h.attachShadow({mode:'open'}); if(h.shadowRoot!==s)throw Error(); s.addEventListener('x',()=>h)})()").unwrap();
     assert_eq!(r.collect_detached().unwrap(), 2);
 }
+
+#[test]
+fn shadow_events() {
+    let mut r = Realm::new().unwrap();
+    r.attach(engine::parse("<div><x-note id='old'></x-note></div>").unwrap())
+        .unwrap();
+    r.eval(r#"
+const h=document.querySelector('div'), s=h.attachShadow({mode:'closed'}), x=s.appendChild(document.createElement('p'));
+let seen=[];
+document.addEventListener('e',e=>seen.push(e.eventPhase,e.target===h,e.composedPath()[0]===h),true);
+s.addEventListener('e',e=>seen.push(e.target===x,e.composedPath()[0]===x));
+x.dispatchEvent(new Event('e',{bubbles:true}));
+x.addEventListener('e',()=>h.remove());
+h.addEventListener('e',e=>seen.push(e.target===h));
+const e=new Event('e',{composed:true,bubbles:true});
+x.dispatchEvent(e);
+if(seen.join()!= 'true,true,1,true,true,true,true,true' || e.composedPath().length)throw Error(seen);
+ "#).unwrap();
+}
