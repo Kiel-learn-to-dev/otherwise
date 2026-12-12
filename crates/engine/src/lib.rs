@@ -1,16 +1,18 @@
 #![forbid(unsafe_code)]
 //! Text projection for trusted, bundled HTML only. No script or resource loader.
 mod tree;
-use html5ever::{parse_document,tendril::TendrilSink};
+use html5ever::{parse_document, tendril::TendrilSink};
 
-#[derive(Default,Debug,PartialEq)]
+#[derive(Default, Debug, PartialEq)]
 pub struct Article {
     pub heading: String,
     pub paragraphs: Vec<String>,
 }
 
 pub fn read_fixture(source: &str) -> Option<Article> {
-    if source.len() > 64 * 1024 { return None; }
+    if source.len() > 64 * 1024 {
+        return None;
+    }
     let article = parse_document(tree::Sink::default(), Default::default()).one(source);
     (!article.heading.is_empty() && !article.paragraphs.is_empty()).then_some(article)
 }
@@ -23,7 +25,7 @@ mod tests {
         let html = "<title>Title</title><h1>Gió &amp; mây</h1><p> Mùa <b>thu</b>  Hà Nội<p>Hai<br>ngày<script>secret()</script><template><p>hidden</p></template>";
         let a = read_fixture(html).unwrap();
         assert_eq!(a.heading, "Gió & mây");
-        assert_eq!(a.paragraphs, ["Mùa thu Hà Nội","Hai ngày"]);
+        assert_eq!(a.paragraphs, ["Mùa thu Hà Nội", "Hai ngày"]);
     }
     #[test]
     fn rejects_incomplete_or_large_documents() {
@@ -36,8 +38,10 @@ mod tests {
     #[test]
     fn reparsing_does_not_share_documents() {
         for i in 0..100 {
-            assert_eq!(read_fixture(&format!("<h1>{i}</h1><p>ok")).unwrap().heading,i.to_string());
+            assert_eq!(
+                read_fixture(&format!("<h1>{i}</h1><p>ok")).unwrap().heading,
+                i.to_string()
+            );
         }
     }
 }
-

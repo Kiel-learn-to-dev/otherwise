@@ -1,76 +1,168 @@
-pub const SAMPLE:&str="otherwise:river";
-#[derive(Copy,Clone,Debug,Eq,PartialEq,Default)]
-pub enum Page { #[default] Blank, River, Blocked }
+pub const SAMPLE: &str = "otherwise:river";
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Default)]
+pub enum Page {
+    #[default]
+    Blank,
+    River,
+    Blocked,
+}
 impl Page {
- pub fn address(self)->&'static str {match self{Self::Blank=>"",Self::River=>SAMPLE,Self::Blocked=>"otherwise:offline"}}
- pub fn title(self)->&'static str {match self{Self::Blank=>"Tab mới",Self::River=>"Bến đò buổi sớm",Self::Blocked=>"Ngoại tuyến"}}
- fn resolve(input:&str)->Self {
-    match input.trim(){""|"about:blank"=>Self::Blank,SAMPLE=>Self::River,_=>Self::Blocked}
- }
+    pub fn address(self) -> &'static str {
+        match self {
+            Self::Blank => "",
+            Self::River => SAMPLE,
+            Self::Blocked => "otherwise:offline",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Blank => "Tab mới",
+            Self::River => "Bến đò buổi sớm",
+            Self::Blocked => "Ngoại tuyến",
+        }
+    }
+    fn resolve(input: &str) -> Self {
+        match input.trim() {
+            "" | "about:blank" => Self::Blank,
+            SAMPLE => Self::River,
+            _ => Self::Blocked,
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Tab {
- pub page: Page,
- past:Vec<Page>,
- future:Vec<Page>,
- pub draft:String,
- pub scroll:f32,
+    pub page: Page,
+    past: Vec<Page>,
+    future: Vec<Page>,
+    pub draft: String,
+    pub scroll: f32,
 }
 impl Tab {
- pub fn back_enabled(&self)->bool{!self.past.is_empty()}
- pub fn navigate(&mut self,input:&str){
-   let next=Page::resolve(input);
-   if next!=self.page {
-      self.past.push(self.page);
-      if self.past.len()>128 {self.past.remove(0);}
-      self.future.clear();
-   }
-   self.load(next);
- }
- fn load(&mut self,page:Page){self.page=page; self.draft=page.address().into(); self.scroll=0.;}
- pub fn step(&mut self,forward:bool){
-   let (src,dest)=if forward{(&mut self.future,&mut self.past)}else{(&mut self.past,&mut self.future)};
-   if let Some(page)=src.pop(){dest.push(self.page);self.load(page);}
- }
+    pub fn back_enabled(&self) -> bool {
+        !self.past.is_empty()
+    }
+    pub fn navigate(&mut self, input: &str) {
+        let next = Page::resolve(input);
+        if next != self.page {
+            self.past.push(self.page);
+            if self.past.len() > 128 {
+                self.past.remove(0);
+            }
+            self.future.clear();
+        }
+        self.load(next);
+    }
+    fn load(&mut self, page: Page) {
+        self.page = page;
+        self.draft = page.address().into();
+        self.scroll = 0.;
+    }
+    pub fn step(&mut self, forward: bool) {
+        let (src, dest) = if forward {
+            (&mut self.future, &mut self.past)
+        } else {
+            (&mut self.past, &mut self.future)
+        };
+        if let Some(page) = src.pop() {
+            dest.push(self.page);
+            self.load(page);
+        }
+    }
 }
-pub struct Tabs {pub items:Vec<Tab>,pub active:usize}
+pub struct Tabs {
+    pub items: Vec<Tab>,
+    pub active: usize,
+}
+impl Default for Tabs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Tabs {
- pub fn new()->Self{ Self{items:vec![Tab::default()],active:0} }
- pub fn current(&mut self)->&mut Tab{&mut self.items[self.active]}
- pub fn add(&mut self){self.active=self.items.len(); self.items.push(Tab::default());}
- pub fn select(&mut self,i:usize){if i<self.items.len(){self.active=i;}}
- pub fn close(&mut self,i:usize)->bool{
-    if i>=self.items.len(){return false;}
-    if self.items.len()==1{return true;}
-    self.items.remove(i);
-    if i<self.active||self.active==self.items.len(){self.active-=1;}
-    false
- }
+    pub fn new() -> Self {
+        Self {
+            items: vec![Tab::default()],
+            active: 0,
+        }
+    }
+    pub fn current(&mut self) -> &mut Tab {
+        &mut self.items[self.active]
+    }
+    pub fn add(&mut self) {
+        self.active = self.items.len();
+        self.items.push(Tab::default());
+    }
+    pub fn select(&mut self, i: usize) {
+        if i < self.items.len() {
+            self.active = i;
+        }
+    }
+    pub fn close(&mut self, i: usize) -> bool {
+        if i >= self.items.len() {
+            return false;
+        }
+        if self.items.len() == 1 {
+            return true;
+        }
+        self.items.remove(i);
+        if i < self.active || self.active == self.items.len() {
+            self.active -= 1;
+        }
+        false
+    }
 }
 #[cfg(test)]
-mod tests{
- use super::*;
- #[test]fn navigation(){
-   let mut t=Tab::default();
-   t.step(false);
-   t.navigate(SAMPLE);t.navigate("https://example.org/?private");
-   assert_eq!(t.page,Page::Blocked);assert!(!t.draft.contains("private"));
-   t.step(false);assert_eq!(t.page,Page::River);
-   t.step(true);assert_eq!(t.page,Page::Blocked);
-   t.step(false);t.navigate("about:blank");t.step(true);
-   assert_eq!(t.page,Page::Blank);
- }
- #[test]fn only_exact_local_routes(){
-    for u in ["otherwise:river/../","file:///C:/","javascript:alert(1)","https://music.youtube.com","otherwise:river?x","tìm kiếm"]{
-       assert_eq!(Page::resolve(u),Page::Blocked);
+mod tests {
+    use super::*;
+    #[test]
+    fn navigation() {
+        let mut t = Tab::default();
+        t.step(false);
+        t.navigate(SAMPLE);
+        t.navigate("https://example.org/?private");
+        assert_eq!(t.page, Page::Blocked);
+        assert!(!t.draft.contains("private"));
+        t.step(false);
+        assert_eq!(t.page, Page::River);
+        t.step(true);
+        assert_eq!(t.page, Page::Blocked);
+        t.step(false);
+        t.navigate("about:blank");
+        t.step(true);
+        assert_eq!(t.page, Page::Blank);
     }
- }
- #[test]fn tab_identity(){
-    let mut t=Tabs::new();t.add();t.current().navigate(SAMPLE);t.current().scroll=-70.;
-    t.add();t.select(1);assert!(!t.close(0));assert_eq!(t.active,0);
-    assert_eq!(t.current().scroll,-70.);assert_eq!(t.current().page,Page::River);
-    t.select(99); assert!(!t.close(99)); assert_eq!(t.active,0);
-    t.select(1);assert!(!t.close(1));assert_eq!(t.active,0);assert!(t.close(0));
- }
+    #[test]
+    fn only_exact_local_routes() {
+        for u in [
+            "otherwise:river/../",
+            "file:///C:/",
+            "javascript:alert(1)",
+            "https://music.youtube.com",
+            "otherwise:river?x",
+            "tìm kiếm",
+        ] {
+            assert_eq!(Page::resolve(u), Page::Blocked);
+        }
+    }
+    #[test]
+    fn tab_identity() {
+        let mut t = Tabs::new();
+        t.add();
+        t.current().navigate(SAMPLE);
+        t.current().scroll = -70.;
+        t.add();
+        t.select(1);
+        assert!(!t.close(0));
+        assert_eq!(t.active, 0);
+        assert_eq!(t.current().scroll, -70.);
+        assert_eq!(t.current().page, Page::River);
+        t.select(99);
+        assert!(!t.close(99));
+        assert_eq!(t.active, 0);
+        t.select(1);
+        assert!(!t.close(1));
+        assert_eq!(t.active, 0);
+        assert!(t.close(0));
+    }
 }

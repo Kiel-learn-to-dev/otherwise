@@ -66,7 +66,7 @@ Các phiên bản là ứng viên đối chiếu ngày 12/12/2026. Chưa xác nh
 
 ## 5. Quy trình build trên Windows
 
-**Trạng thái hiện tại.** Thư mục dự án mới có tài liệu. Chưa có Cargo workspace, mã nguồn, Git hay CI. Đã kiểm tra sự hiện diện của rustc và Cargo 1.100.1, rustfmt, Clippy, target x86_64-pc-windows-msvc, MSVC Build Tools và Windows SDK 10.0.26100.0. Chưa thử liên kết hay chạy executable.
+**Trạng thái hiện tại.** Đã có workspace và baseline 8af9f96. Theo dõi kết quả build và kiểm thử tại tasks/todo.md để tránh lặp trạng thái cũ.
 
 ### 5.1. Kiểm tra môi trường ngay trên máy
 
@@ -187,7 +187,7 @@ Các mốc dưới đây là **mục tiêu nghiên cứu** cho bản Release tr�
 - **Cần thống nhất trước** — Thay kiến trúc engine, thay mô hình phân quyền, thay đổi dữ liệu hồ sơ không tương thích, thêm dịch vụ thường trú, thay mục tiêu sản phẩm hoặc phát hành ra ngoài.
 - **Không làm** — Nhúng engine bị loại trừ, nhập cookie từ trình duyệt khác, giả mạo trình duyệt để vượt chặn đăng nhập, bỏ kiểm tra TLS, lưu bí mật vào kho, ép trim Working Set hoặc GC định kỳ để làm đẹp số đo, xóa kiểm thử lỗi để cho qua bản build.
 
-**Quy trình** — Duyệt đặc tả → duyệt kế hoạch kỹ thuật → duyệt danh sách công việc có phép xác nhận → triển khai từng phần và nghiệm thu. Đây là bước đặc tả. Các điều kiện kỹ thuật bắt buộc đã nêu trong tài liệu, chưa lập backlog hoặc tạo mã nguồn.
+**Quy trình** — Duyệt đặc tả → duyệt kế hoạch kỹ thuật → duyệt danh sách công việc có phép xác nhận → triển khai từng phần và nghiệm thu. Kế hoạch triển khai nằm trong tasks/plan.md.
 
 **Các điểm cần người dùng duyệt** gồm trang khởi động, bộ chỉ tiêu đề xuất và quy ước dùng thư viện Rust độc lập cùng API Windows. Khả năng Google chấp nhận engine, chi phí surface Slint và hiệu năng Boa là câu hỏi thực nghiệm của nhóm phát triển.
 

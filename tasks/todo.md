@@ -3,10 +3,10 @@
 Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace`, `cargo build --locked --workspace`.
 
 ## Giai đoạn 0: Điểm xuất phát
-- [ ] **T0** Chốt baseline Git (cần người dùng quyết định) · XS
+- [x] **T0** Baseline Git 8af9f96 · XS
 
 ## Giai đoạn 1: Offline (UI-01, NAV-01, WEB-01, TAB-01, PERF-01 một phần)
-- [ ] **T1** Cổng chuẩn xanh trên mã hiện có; tách lib/bin để 3 test `tabs` chạy · S · dep: T0
+- [x] **T1** Cổng chuẩn xanh trên mã hiện có; tách lib/bin để 3 test `tabs` chạy · S · dep: T0
 - [ ] **T2** Cửa sổ Slint + thanh công cụ (spike rủi ro Slint) · M · dep: T1
 - [ ] **T3** Hiển thị `river.html` qua `engine`, cuộn, lưu vị trí · M · dep: T2
 - [ ] **T4** Ô địa chỉ chỉ điều hướng khi Enter + phím tắt · M · dep: T3

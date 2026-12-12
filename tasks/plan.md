@@ -1,6 +1,6 @@
 # Kế hoạch triển khai: Otherwise Browser
 
-**Nguồn:** [SPEC.md](../SPEC.md) bản 0.1 (12/12/2026) · **Trạng thái:** chờ duyệt · **Lập ngày:** 12/12/2026
+**Nguồn:** [SPEC.md](../SPEC.md) bản 0.1 (12/12/2026) · **Trạng thái:** đang triển khai offline · **Lập ngày:** 12/12/2026
 
 ## Tổng quan
 
@@ -64,9 +64,9 @@ T4 và T5 độc lập với nhau sau T3 và có thể làm song song. Các task
 
 ## Giai đoạn 0: Điểm xuất phát
 
-### Task 0: Chốt baseline Git — **cần người dùng quyết định**
+### Task 0: Đã chốt baseline Git (8af9f96, phương án a)
 
-**Mô tả:** Repo chưa có commit. Mã đã viết sẵn (engine, tabs, workspace) chưa được duyệt trong kế hoạch này. `/build auto` cần cây làm việc sạch trước khi commit từng task, nên phải chốt một commit gốc.
+**Mô tả:** Trước T0, repo chưa có commit. Mã đã viết sẵn (engine, tabs, workspace) chưa được duyệt trong kế hoạch này. `/build auto` cần cây làm việc sạch trước khi commit từng task, nên phải chốt một commit gốc.
 
 **Tiêu chí chấp nhận:**
 - [ ] Người dùng chọn một trong hai cách: (a) commit toàn bộ hiện trạng làm baseline `chore: baseline`, hoặc (b) chỉ commit các file kế hoạch/spec trước, phần mã giữ untracked đến khi T1.
