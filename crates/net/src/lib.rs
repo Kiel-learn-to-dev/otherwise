@@ -186,3 +186,4 @@ pub fn resolve_link(base: &str, href: &str) -> Option<String> {
     check(&target).ok()?;
     Some(target.into())
 }
+pub mod filters;

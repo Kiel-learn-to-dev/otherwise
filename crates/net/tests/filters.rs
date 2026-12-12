@@ -1,0 +1,13 @@
+use otherwise_net::filters::Filters;
+#[test]
+fn context_and_exceptions() {
+    let filters =
+        Filters::parse("||ads.example.org^$script,third-party\n@@||ads.example.org/keep.js$script");
+    let blocked = |path: &str, source: &str, kind: &str| {
+        filters.blocks(&format!("https://ads.example.org/{path}"), source, kind)
+    };
+    assert!(blocked("ad.js", "https://example.com", "script"));
+    assert!(!blocked("ad.js", "https://example.org", "script"));
+    assert!(!blocked("ad.js", "https://example.com", "image"));
+    assert!(!blocked("keep.js", "https://example.com", "script"));
+}

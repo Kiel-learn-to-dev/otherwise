@@ -1,0 +1,22 @@
+# 005 · Bộ lọc nội dung cục bộ
+
+Bản thử dùng adblock 0.13.7 (MPL-2.0, manifest không khai báo MSRV), bật embedded-domain-resolver và full-regex-handling, tắt single-thread để dùng chung giữa các luồng broker. sha2 0.10.9 (MIT hoặc Apache-2.0) kiểm tra SHA-256 trước khi phân tích. Cargo.lock khóa phụ thuộc, kiểm tra trên Rust 1.100.1 Windows MSVC x64.
+
+Lưu nguyên byte hai tệp dưới filters-local/ ở gốc workspace. Không thêm dữ liệu vào git hay gói phân phối. Mỗi tệp tối đa 4 MiB. Mã băm chuẩn nằm ở PINNED trong crates/net/src/filters.rs. Bản tải hiện hành khác mã băm phải được xem xét trước khi đổi pin.
+
+| Tệp | Nguồn và phiên bản | Giấy phép upstream |
+|---|---|---|
+| easylist.txt | [EasyList](https://easylist.to/easylist/easylist.txt) 202612121712, commit 8b085ce3bd56ab1f47152da654e72d8ff9753aa5 | [GPL v3+ hoặc CC BY-SA 3.0+](https://easylist.to/pages/licence.html) |
+| abpvn.txt | [ABPVN](https://raw.githubusercontent.com/abpvn/abpvn/69d0b74c41e913a348815f53f7b6c59343bce895/filter/abpvn.txt) 20261212164053235 | [GPL v3](https://github.com/abpvn/abpvn/blob/69d0b74c41e913a348815f53f7b6c59343bce895/LICENSE) |
+
+Cần rà soát thông báo bản quyền, giấy phép, nguồn tương ứng và phương án phân phối trước phát hành. Không thực thi scriptlet, thay tài nguyên hoặc dùng URL viết lại từ bộ lọc.
+
+## Đo riêng ngày 13/12/2026
+
+Chạy ./benchmarks/filters.ps1, ba tiến trình mới Release x64. Đọc PrivateMemorySize64 trước và sau nạp khi engine còn sống. PeakWorkingSet64 là đỉnh toàn tiến trình đo, không phải phần chênh lệch. Không suy ra RAM trình duyệt từ phép đo này.
+
+| Lượt | Nạp (ms) | Private bytes tăng | Peak working set (byte) |
+|---|---:|---:|---:|
+| 1 | 61 | 5005312 | 23126016 |
+| 2 | 45 | 4399104 | 22396928 |
+| 3 | 44 | 4395008 | 22376448 |
