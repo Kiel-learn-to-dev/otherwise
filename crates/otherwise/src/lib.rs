@@ -72,3 +72,16 @@ fn only_submit_navigates() {
     tab.submit();
     assert_eq!(tab.page, tabs::Page::River);
 }
+
+#[test]
+fn tab_strip_and_drafts() {
+    let mut tabs = tabs::Tabs::new();
+    tabs.current().draft = "bản nháp".into();
+    assert!(!tabs.show_strip());
+    tabs.add();
+    assert!(tabs.show_strip());
+    tabs.cycle();
+    assert_eq!(tabs.current().draft, "bản nháp");
+    tabs.close(1);
+    assert!(!tabs.show_strip());
+}

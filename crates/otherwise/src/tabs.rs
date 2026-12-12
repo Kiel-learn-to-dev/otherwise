@@ -90,6 +90,12 @@ impl Default for Tabs {
     }
 }
 impl Tabs {
+    pub fn show_strip(&self) -> bool {
+        self.items.len() > 1
+    }
+    pub fn cycle(&mut self) {
+        self.active = (self.active + 1) % self.items.len();
+    }
     pub fn new() -> Self {
         Self {
             items: vec![Tab::default()],

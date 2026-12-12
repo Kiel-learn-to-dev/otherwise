@@ -22,13 +22,19 @@ slint::slint! {
     out property <float> offset: -reader.content-y / 1px;
     out property <float> limit: max(0px,reader.content-height - reader.visible-height) / 1px;
     public function restore(pos:float) { reader.content-y = -min(pos, root.limit)*1px; }
+    in property <[string]> titles;
+    in property <int> active;
     callback action(string);
+    public function focus-address(){field.focus(); field.select-all();}
     forward-focus: field;
     FocusScope {
         capture-key-pressed(e) => {
             if e.modifiers.control && e.text == "l" { field.focus(); field.select-all(); return accept; }
             if e.modifiers.alt && e.text == Key.LeftArrow { root.action("back"); return accept; }
             if e.modifiers.alt && e.text == Key.RightArrow { root.action("forward"); return accept; }
+            if e.modifiers.control && e.text == "t" { root.action("new"); return accept; }
+            if e.modifiers.control && e.text == "w" { root.action("close"); return accept; }
+            if e.modifiers.control && e.text == Key.Tab { root.action("cycle"); return accept; }
             if e.text == Key.F5 { root.action("reload"); return accept; }
             return reject;
         }
@@ -64,6 +70,15 @@ slint::slint! {
                 Button { text: "Menu"; accessible-label: "Menu"; clicked => { menu.show(); } }
             }
         }
+        if root.titles.length > 1 : HorizontalLayout {
+            height: 36px;
+            spacing: 3px;
+            for title[i] in root.titles: Button {
+                text: title;
+                checked: root.active == i;
+                clicked => {root.action(i + "");}
+            }
+        }
         reader := ScrollView {
             content-width: self.visible-width;
             content-height: paper.preferred-height;
@@ -82,9 +97,11 @@ slint::slint! {
     }
     menu := PopupWindow {
         x: root.width - 215px; y: 50px;
-        width: 205px; height: 52px;
+        width: 205px; height: 128px;
         VerticalLayout {
             padding: 6px;
+            Button { text: "Tab mới"; clicked => { menu.close(); root.action("new"); } }
+            Button { text: "Đóng tab"; clicked => { menu.close(); root.action("close"); } }
             Button { text: "Bến đò buổi sớm"; clicked => { menu.close(); root.action("sample"); } }
         }
     }
@@ -99,6 +116,13 @@ fn refresh(ui: &Browser, tabs: &mut Tabs) {
     ui.set_can_back(tab.back_enabled());
     ui.set_can_forward(tab.forward_enabled());
     ui.set_address(tab.draft.as_str().into());
+    let titles: Vec<slint::SharedString> = if tabs.show_strip() {
+        tabs.items.iter().map(|t| t.page.title().into()).collect()
+    } else {
+        vec![]
+    };
+    ui.set_titles(titles.as_slice().into());
+    ui.set_active(tabs.active as i32);
 }
 fn main() -> Result<(), slint::PlatformError> {
     let ui = Browser::new()?;
@@ -116,9 +140,24 @@ fn main() -> Result<(), slint::PlatformError> {
             "back" => tab.step(false),
             "forward" => tab.step(true),
             "reload" => tab.navigate(tab.page.address()),
-            _ => return,
+            "new" => tabs.add(),
+            "cycle" => tabs.cycle(),
+            "close" => {
+                if tabs.close(tabs.active) {
+                    let _ = ui.hide();
+                    return;
+                }
+            }
+            s => {
+                if let Ok(i) = s.parse() {
+                    tabs.select(i);
+                }
+            }
         }
         refresh(&ui, &mut tabs);
+        if cmd == "new" {
+            ui.invoke_focus_address();
+        }
     });
     ui.run()
 }
