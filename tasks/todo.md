@@ -60,7 +60,7 @@ Chạy cổng chuẩn sau từng task. Dùng cargo test --locked -p otherwise-sc
 - [x] **B7a** Cây shadow open/closed, identity, query, GC và chống chu trình. engine/dom.rs, script/dom.rs, dom.js · M · dep B6
 - [x] **B7b** Layout theo slot, fallback và CSS theo root. engine/style.rs, layout.rs, dom.rs · M · dep B7a
 - [x] **B7c** Capture, composedPath và ẩn target trong closed root. script/dom.js, tests · M · dep B7b
-- [ ] **B7d** HTMLElement, registry và upgrade giữ identity. script/dom.js, tests · M · dep B7c
+- [x] **B7d** HTMLElement, registry và upgrade giữ identity. script/dom.js, tests · M · dep B7c
 - [ ] **B7e** Phản ứng khi gắn, tháo và đổi thuộc tính, kiểm thử reentrancy. script/dom.js, tests · M · dep B7d
 
 Chạy cargo test --locked -p otherwise-script và cổng chuẩn từng phần. Đối chiếu layout sau B7b và tests/compat.ps1 sau B7e.

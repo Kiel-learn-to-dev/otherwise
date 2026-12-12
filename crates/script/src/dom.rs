@@ -261,3 +261,25 @@ x.dispatchEvent(e);
 if(seen.join()!= 'true,true,1,true,true,true,true,true' || e.composedPath().length)throw Error(seen);
  "#).unwrap();
 }
+
+#[test]
+fn custom_upgrade() {
+    let mut r = Realm::new().unwrap();
+    r.attach(engine::parse("<div><x-note id='old'></x-note></div>").unwrap())
+        .unwrap();
+    r.eval(r#"
+const old=document.getElementById('old');
+let calls=0, resolved=false;
+class Note extends HTMLElement { constructor(){ super(); this.count=++calls; } }
+customElements.whenDefined('x-note').then(C=>resolved=C===Note);
+customElements.define('x-note',Note);
+if(old!==document.querySelector('x-note') || !(old instanceof Note) || old.count!==1 || customElements.get('x-note')!==Note)throw Error('upgrade');
+if(new Note().localName!=='x-note'||document.createElement('x-note').count!==3)throw Error('create');
+let rejected=0;
+for(const name of ['x-note','x-other','invalid']){
+  try { customElements.define(name,Note); } catch { rejected++; }
+}
+if(rejected!==3) throw Error('duplicate');
+ "#).unwrap();
+    assert_eq!(r.eval("resolved").unwrap().as_boolean(), Some(true));
+}

@@ -173,6 +173,79 @@
     }
     return null;
   }
+  const definitions = new Map(), names = new Map(), waiting = new Map();
+  const construction = [], states = new WeakMap();
+  class Element extends Node {}
+  class HTMLElement extends Element {
+    constructor(secret, id) {
+      if (secret === key) { super(key, id); return; }
+      const name = names.get(new.target);
+      if (!name) throw new TypeError("Illegal constructor");
+      const frame = construction[construction.length - 1];
+      if (frame?.ctor === new.target) {
+        if (frame.used) throw new TypeError("Already constructed");
+        frame.used = true;
+        return frame.node;
+      }
+      super(key, op("element", 0, name));
+      states.set(this, "custom");
+    }
+  }
+  function subtree(root) {
+    const stack = [root], result = [];
+    while (stack.length) {
+      const node = stack.pop();
+      result.push(node);
+      const kids = children.get(node);
+      for (let i = kids.length - 1; i >= 0; --i) stack.push(kids[i]);
+      if (roots.has(node)) stack.push(roots.get(node));
+    }
+    return result;
+  }
+  function upgrade(node) {
+    if (states.has(node) || !(node instanceof HTMLElement)) return;
+    const ctor = definitions.get(node.localName);
+    if (!ctor) return;
+    states.set(node, "failed");
+    const frame = {node, ctor, used:false};
+    construction.push(frame);
+    try {
+      Object.setPrototypeOf(node, ctor.prototype);
+      if (new ctor() !== node || !frame.used) return;
+      states.set(node, "custom");
+    } catch {
+      // An exception must not retry the constructor or abort sibling upgrades.
+    } finally { construction.pop(); }
+  }
+  const validName = name => /^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/.test(name) &&
+    !["annotation-xml","color-profile","font-face","font-face-src","font-face-uri",
+      "font-face-format","font-face-name","missing-glyph"].includes(name);
+  const customElements = {
+    define(name, ctor, options) {
+      name = String(name);
+      if (!validName(name) || typeof ctor !== "function" ||
+          !(ctor.prototype instanceof HTMLElement) || options?.extends !== undefined ||
+          names.has(ctor) || definitions.has(name)) throw new TypeError("Invalid definition");
+      definitions.set(name, ctor);
+      names.set(ctor, name);
+      for (const node of subtree(document)) upgrade(node);
+      waiting.get(name)?.resolve(ctor);
+      waiting.delete(name);
+    },
+    get(name) { return definitions.get(String(name)); },
+    upgrade(root) { for (const node of subtree(root)) upgrade(node); },
+    whenDefined(name) {
+      name = String(name);
+      if (!validName(name)) return Promise.reject(new SyntaxError(name));
+      if (definitions.has(name)) return Promise.resolve(definitions.get(name));
+      if (!waiting.has(name)) {
+        let resolve;
+        const promise = new Promise(r => resolve = r);
+        waiting.set(name, {promise, resolve});
+      }
+      return waiting.get(name).promise;
+    }
+  };
   class ShadowRoot extends Node {
     get host() { return hosts.get(this); }
     get mode() { return modes.get(this); }
@@ -181,7 +254,11 @@
     get body() { return this.querySelector("body"); }
     get documentElement() { return this.querySelector("html"); }
     getElementById(id) { return walk(this, n => n.nodeType === 1 && n.getAttribute("id") === id); }
-    createElement(tag) { return new Node(key, op("element", 0, String(tag).toLowerCase())); }
+    createElement(tag) {
+      const node = new HTMLElement(key, op("element", 0, String(tag).toLowerCase()));
+      upgrade(node);
+      return node;
+    }
     createTextNode(text) { return new Node(key, op("newText", 0, String(text))); }
   }
   const document = new Document(key, 0);
@@ -190,12 +267,13 @@
     const parent = stack.pop();
     const list = op("children", ids.get(parent));
     if (list) for (const id of list.split(",")) {
-      const node = new Node(key, Number(id));
+      const Type = op("type", Number(id)) === 1 ? HTMLElement : Node;
+      const node = new Type(key, Number(id));
       connect(parent,node);
       stack.push(node);
     }
   }
-  Object.assign(globalThis, {document, Node, ShadowRoot, Document, Event, EventTarget});
+  Object.assign(globalThis, {document, Node, Element, HTMLElement, customElements, ShadowRoot, Document, Event, EventTarget});
   listeners.set(globalThis, []);
   for(const name of ["addEventListener","removeEventListener","dispatchEvent"]) {
     globalThis[name] = EventTarget.prototype[name].bind(globalThis);
