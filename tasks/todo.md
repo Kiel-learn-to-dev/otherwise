@@ -95,3 +95,9 @@ Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Ki�
 - [x] **D9** Kiểm tra SEC-01 và trang công khai trước khi người dùng xác thực. Ghi riêng AUTH-01, PASS-01, đăng xuất. tasks, benchmarks · M · dep D6c,D7,D8b
 
 Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Chia nhỏ thêm khi xác định phạm vi theo mã thực tế.
+
+### M-E · Media (MSE, Windows FFI và phát trực tuyến)
+
+- [x] **E1** Bộ MSE thuần Rust, bộ đệm hữu hạn, backpressure và đồng hồ âm thanh chủ. Test append, remove, abort, quota, seek, underrun, ẩn video và mất thiết bị. media · M · dep D9
+- [ ] **E2** Crate FFI `winmedia` nạp động Media Foundation, D3D11 và WASAPI có RAII guard và kiểm tra mất thiết bị. winmedia, docs/decisions/010-media.md · M · dep E1
+- [ ] **E3** Gắn `MediaSource`, `SourceBuffer`, `HTMLMediaElement` vào JS và báo `media_active` về host. script, otherwise, tests · M · dep E1,E2
