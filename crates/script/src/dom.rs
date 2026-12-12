@@ -60,8 +60,39 @@ impl Realm {
             4,
             NativeFunction::from_fn_ptr(call),
         )?;
-        self.eval(include_str!("dom.js"))?;
+        self.sweep = self.eval(include_str!("dom.js"))?.as_callable();
         Ok(())
+    }
+    pub fn collect_detached(&mut self) -> JsResult<usize> {
+        self.cx.clear_kept_objects();
+        boa_engine::gc::force_collect();
+        let sweep = self.sweep.as_ref().ok_or_else(invalid)?;
+        let ids = sweep
+            .call(&JsValue::undefined(), &[], &mut self.cx)?
+            .as_string()
+            .ok_or_else(invalid)?
+            .to_std_string_lossy();
+        self.cx.clear_kept_objects();
+        let mut b = self
+            .cx
+            .get_data::<RefCell<Bridge>>()
+            .ok_or_else(invalid)?
+            .borrow_mut();
+        let dead: Vec<_> = ids
+            .split_terminator(',')
+            .filter_map(|s| s.parse::<usize>().ok().and_then(|n| b.handle(n).ok()))
+            .collect();
+        for h in &dead {
+            b.doc.detach(*h);
+        }
+        let mut released = 0;
+        for h in dead {
+            if b.doc.release_leaf(h) {
+                b.ids.remove(&h);
+                released += 1;
+            }
+        }
+        Ok(released)
     }
     pub fn document(&self) -> Option<Ref<'_, Document>> {
         let bridge = self.cx.get_data::<RefCell<Bridge>>()?;

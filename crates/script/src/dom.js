@@ -2,11 +2,57 @@
   delete globalThis.__dom;
   const ids = new WeakMap(), parents = new WeakMap(), children = new WeakMap();
   const key = {};
+  const weak = [], deref = Function.prototype.call.bind(WeakRef.prototype.deref);
+  const listeners = new WeakMap();
+  class Event {
+    constructor(type, init = {}) {
+      this.type = String(type);
+      this.bubbles = !!init.bubbles;
+      this.cancelable = !!init.cancelable;
+      this.defaultPrevented = false;
+    }
+    preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
+    stopPropagation() { this.stopped = true; }
+  }
   class Node {
     constructor(secret, id) {
       if (secret !== key) throw new TypeError("Illegal constructor");
       ids.set(this, id);
+      weak[id] = new WeakRef(this);
+      listeners.set(this, []);
       children.set(this, []);
+    }
+    addEventListener(type, fn, options) {
+      if (typeof fn !== "function") return;
+      const list = listeners.get(this);
+      if (list.some(l => l.type === type && l.fn === fn)) return;
+      if (list.length >= 256) throw new RangeError("Listener limit");
+      list.push({type, fn, once: !!options?.once});
+    }
+    removeEventListener(type, fn) {
+      const list = listeners.get(this);
+      const i = list.findIndex(l => l.type === type && l.fn === fn);
+      if (i >= 0) list.splice(i, 1);
+    }
+    dispatchEvent(event) {
+      if (!(event instanceof Event) || event.currentTarget) throw new TypeError("Invalid event");
+      event.target = this;
+      event.stopped = false;
+      const path = [this];
+      if (event.bubbles) for(let n=this.parentNode; n; n=n.parentNode) path.push(n);
+      try {
+        for (const target of path) {
+          event.currentTarget = target;
+          const list = listeners.get(target);
+          for (const l of list.slice()) {
+            if (l.type !== event.type || !list.includes(l)) continue;
+            if (l.once) target.removeEventListener(l.type, l.fn);
+            l.fn.call(target, event);
+          }
+          if (event.stopped) break;
+        }
+      } finally { event.currentTarget = null; }
+      return !event.defaultPrevented;
     }
     get nodeType() { return op("type", ids.get(this)); }
     get localName() { return op("tag", ids.get(this)); }
@@ -88,5 +134,12 @@
       stack.push(node);
     }
   }
-  Object.assign(globalThis, {document, Node, Document});
+  Object.assign(globalThis, {document, Node, Document, Event});
+  return () => {
+    let dead = "";
+    for(let i=1; i<weak.length; ++i) {
+      if (weak[i] && !deref(weak[i])) { dead += i + ","; weak[i] = null; }
+    }
+    return dead;
+  };
 })(globalThis.__dom);

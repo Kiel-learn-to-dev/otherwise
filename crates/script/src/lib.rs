@@ -6,6 +6,7 @@ use std::{rc::Rc, time::Instant};
 pub struct Realm {
     jobs: Rc<jobs::Jobs>,
     cx: Context,
+    sweep: Option<boa_engine::JsObject>,
 }
 impl Realm {
     pub fn new() -> JsResult<Self> {
@@ -19,7 +20,11 @@ impl Realm {
         limits.set_loop_iteration_limit(100_000);
         limits.set_recursion_limit(64);
         limits.set_stack_size_limit(4096);
-        Ok(Self { cx, jobs })
+        Ok(Self {
+            cx,
+            jobs,
+            sweep: None,
+        })
     }
     pub fn eval(&mut self, source: &str) -> JsResult<JsValue> {
         if source.len() > 65536 {
@@ -106,3 +111,32 @@ mod scheduling {
     }
 }
 mod dom;
+
+#[cfg(test)]
+mod events {
+    use super::*;
+    #[test]
+    fn dispatch_and_remove() {
+        let mut r = Realm::new().unwrap();
+        r.attach(engine::parse("<p>n</p>").unwrap()).unwrap();
+        let result=r.eval("let count=0;const p=document.querySelector('p');const add=e=>{if(e.target===p)count++};p.addEventListener('ping',add);p.addEventListener('ping',add);p.dispatchEvent(new Event('ping'));p.removeEventListener('ping',add);p.dispatchEvent(new Event('ping'));count").unwrap();
+        assert_eq!(result.as_number(), Some(1.));
+    }
+    #[test]
+    fn cycles_and_live_roots() {
+        let mut r = Realm::new().unwrap();
+        r.attach(engine::parse("<p>n</p>").unwrap()).unwrap();
+        r.eval("let held=document.createElement('span');held.textContent='giữ';(()=>{let n=document.createElement('p'); n.addEventListener('ping',()=>n.id);document.body.appendChild(n);n.remove()})();").unwrap();
+        assert_eq!(r.collect_detached().unwrap(), 1);
+        assert_eq!(
+            r.eval("held.textContent")
+                .unwrap()
+                .as_string()
+                .unwrap()
+                .to_std_string_lossy(),
+            "giữ"
+        );
+        r.eval("held=null").unwrap();
+        assert_eq!(r.collect_detached().unwrap(), 2);
+    }
+}
