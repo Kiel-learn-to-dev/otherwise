@@ -989,8 +989,10 @@ version = "0.1.0"
 dependencies = [
  "cssparser",
  "html5ever",
+ "parley",
  "precomputed-hash",
  "selectors",
+ "taffy 0.16.1",
 ]
 
 [[package]]
@@ -1767,7 +1769,7 @@ dependencies = [
  "strum",
  "swash",
  "sys-locale",
- "taffy",
+ "taffy 0.15.1",
  "unicode-linebreak",
  "unicode-script",
  "unicode-segmentation",
@@ -4285,6 +4287,18 @@ checksum = "31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d"
 dependencies = [
  "serde",
  "slotmap",
+]
+
+[[package]]
+name = "taffy"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0540afe6467b1fe9ac55f748212d517f3ae349e77c00aaafb3e57095576c2c8b"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "serde",
+ "slotmap",
+ "smallvec",
 ]
 
 [[package]]

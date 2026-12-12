@@ -1,0 +1,181 @@
+//! Bounded layout pass. Coordinates are logical CSS pixels in document space.
+use crate::{
+    dom::{Document, Handle, Kind},
+    style::{self, Display, Style},
+};
+use parley::{FontContext, Layout, LayoutContext, StyleProperty};
+use std::collections::HashMap;
+use taffy::prelude::{AvailableSpace, Dimension, NodeId, Size, TaffyTree};
+
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+#[derive(Debug)]
+pub struct BoxNode {
+    pub handle: Handle,
+    pub rect: Rect,
+    pub style: Style,
+    pub text: String,
+}
+
+fn taffy_style(s: Style) -> taffy::Style {
+    let dim = |v: Option<f32>| v.map(Dimension::length).unwrap_or(Dimension::auto());
+    taffy::Style {
+        display: match s.display {
+            Display::Flex => taffy::Display::Flex,
+            Display::Grid => taffy::Display::Grid,
+            Display::None => taffy::Display::None,
+            _ => taffy::Display::Block,
+        },
+        size: Size {
+            width: dim(s.width),
+            height: dim(s.height),
+        },
+        padding: taffy::Rect::length(s.padding),
+        margin: taffy::Rect::length(s.margin),
+        ..Default::default()
+    }
+}
+
+pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
+    if !(1. ..=16384.).contains(&width) {
+        return None;
+    }
+    let styles = style::compute(d)?;
+    let mut tree = TaffyTree::<Layout<()>>::new();
+    let mut fonts = FontContext::new();
+    let mut cx = LayoutContext::<()>::new();
+    let mut order = Vec::new();
+    let mut stack = vec![(d.root(), 0)];
+    while let Some((h, depth)) = stack.pop() {
+        if depth > 128 || order.len() >= 8192 {
+            return None;
+        }
+        if styles[&h].display == Display::None {
+            continue;
+        }
+        if matches!(d.kind(h), Some(Kind::Text)) && d.text(h)?.trim().is_empty() {
+            continue;
+        }
+        order.push(h);
+        let children = d.children(h).collect::<Vec<_>>();
+        stack.extend(children.into_iter().rev().map(|kid| (kid, depth + 1)));
+    }
+    let mut ids = HashMap::<Handle, NodeId>::new();
+    let mut texts = HashMap::new();
+    for &h in order.iter().rev() {
+        let mut s = styles[&h];
+        if h == d.root() {
+            s.width = Some(width);
+        }
+        let node = if matches!(d.kind(h), Some(Kind::Text)) {
+            let text = d.text(h)?.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut builder = cx.ranged_builder(&mut fonts, &text, 1., true);
+            builder.push_default(StyleProperty::FontSize(s.size));
+            let lines = builder.build(&text);
+            texts.insert(h, text);
+            tree.new_leaf_with_context(taffy_style(s), lines).ok()?
+        } else {
+            let kids = d
+                .children(h)
+                .filter_map(|k| ids.get(&k).copied())
+                .collect::<Vec<_>>();
+            tree.new_with_children(taffy_style(s), &kids).ok()?
+        };
+        ids.insert(h, node);
+    }
+    tree.compute_layout_with_measure(
+        ids[&d.root()],
+        Size {
+            width: AvailableSpace::Definite(width),
+            height: AvailableSpace::MaxContent,
+        },
+        |input, _, text, s| {
+            taffy::compute_leaf_layout(
+                input,
+                s,
+                |_, _| 0.,
+                |known, available| {
+                    let Some(lines) = text else {
+                        return Size::ZERO;
+                    };
+                    let wrap = known.width.or(match available.width {
+                        AvailableSpace::Definite(w) => Some(w),
+                        AvailableSpace::MinContent => Some(0.),
+                        AvailableSpace::MaxContent => None,
+                    });
+                    lines.break_all_lines(wrap);
+                    Size {
+                        width: known.width.unwrap_or(lines.width()),
+                        height: known.height.unwrap_or(lines.height()),
+                    }
+                },
+            )
+        },
+    )
+    .ok()?;
+    let mut coords = HashMap::<Handle, Rect>::new();
+    let mut boxes = Vec::new();
+    for handle in order {
+        let l = tree.layout(ids[&handle]).ok()?;
+        let parent = d
+            .parent(handle)
+            .and_then(|p| coords.get(&p))
+            .copied()
+            .unwrap_or_default();
+        let rect = Rect {
+            x: parent.x + l.location.x,
+            y: parent.y + l.location.y,
+            width: l.size.width,
+            height: l.size.height,
+        };
+        if [rect.x, rect.y, rect.width, rect.height]
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > 1_000_000.)
+        {
+            return None;
+        }
+        coords.insert(handle, rect);
+        boxes.push(BoxNode {
+            handle,
+            rect,
+            style: styles[&handle],
+            text: texts.remove(&handle).unwrap_or_default(),
+        });
+    }
+    Some(boxes)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn block_flex_grid_and_resize() {
+        let d=crate::parse("<div style='display:flex'><section style='width:40px;height:20px'></section><main style='width:60px'></main></div><aside style='display:none'>ẩn</aside><article style='display:grid'><p style='height:30px'></p></article>").unwrap();
+        let run = |w| layout(&d, w).unwrap();
+        let first = run(320.);
+        let get = |name: &str| {
+            first
+                .iter()
+                .find(|v| v.handle == d.find(name).unwrap())
+                .unwrap()
+                .rect
+        };
+        assert_eq!(get("main").x, 40.);
+        assert_eq!(get("article").y, 20.);
+        assert_eq!(get("article").height, 30.);
+        assert!(!first.iter().any(|v| v.handle == d.find("aside").unwrap()));
+        assert_eq!(get("div").width, 320.);
+        assert_eq!(run(480.)[0].rect.width, 480.);
+        assert!(layout(&d, f32::NAN).is_none());
+    }
+    #[test]
+    fn vietnamese_wrap() {
+        let d = crate::parse(&format!("<p>{}", "Bến đò buổi sớm ".repeat(20))).unwrap();
+        let height = |w| layout(&d, w).unwrap()[0].rect.height;
+        assert!(height(160.) > height(480.));
+    }
+}

@@ -10,3 +10,5 @@ html5ever = "=0.40.1"
 cssparser = "=0.38.0"
 selectors = "=0.43.0"
 precomputed-hash = "0.1"
+taffy = { version = "=0.16.1", default-features = false, features = ["std","taffy_tree","flexbox","grid","block_layout","content_size"] }
+parley = "=0.12.0"
