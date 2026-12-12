@@ -39,6 +39,9 @@ pub struct Tab {
     pub scroll: f32,
 }
 impl Tab {
+    pub fn forward_enabled(&self) -> bool {
+        !self.future.is_empty()
+    }
     pub fn back_enabled(&self) -> bool {
         !self.past.is_empty()
     }

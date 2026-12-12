@@ -1,1 +1,77 @@
-fn main() {}
+#![windows_subsystem = "windows"]
+use otherwise::tabs::Tabs;
+
+slint::slint! {
+ #[edition = "1.19"]
+ import { Palette, Button, LineEdit, ScrollView } from "std-widgets.slint";
+ component Tool inherits Button {
+    min-width: 38px;
+    max-width: 44px;
+ }
+ export component Browser inherits Window {
+    title: "Otherwise";
+    preferred-width: 820px;
+    preferred-height: 540px;
+    background: Palette.background;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in-out property <string> address;
+    callback action(string);
+    VerticalLayout {
+        Rectangle {
+            background: Palette.background;
+            height: 54px;
+            HorizontalLayout {
+                padding: 9px;
+                spacing: 6px;
+                Tool { text: "←"; accessible-label: "Quay lại"; enabled: root.can-back; clicked => {root.action("back");} }
+                Tool { text: "→"; accessible-label: "Tiến"; enabled: root.can-forward; clicked => {root.action("forward");} }
+                Button { text: "Tải lại"; accessible-label: "Tải lại"; clicked => {root.action("reload");} }
+                field := LineEdit {
+                    horizontal-stretch: 1;
+                    accessible-label: "Địa chỉ";
+                    placeholder-text: "Nhập địa chỉ";
+                    text <=> root.address;
+                    accepted => { root.action("go"); }
+                }
+                Button { text: "Menu"; accessible-label: "Menu"; clicked => { menu.show(); } }
+            }
+        }
+        Rectangle {}
+    }
+    menu := PopupWindow {
+        x: root.width - 215px; y: 50px;
+        width: 205px; height: 52px;
+        VerticalLayout {
+            padding: 6px;
+            Button { text: "Bến đò buổi sớm"; clicked => { menu.close(); root.action("sample"); } }
+        }
+    }
+ }
+}
+fn refresh(ui: &Browser, tabs: &mut Tabs) {
+    let tab = tabs.current();
+    ui.set_can_back(tab.back_enabled());
+    ui.set_can_forward(tab.forward_enabled());
+    ui.set_address(tab.draft.as_str().into());
+}
+fn main() -> Result<(), slint::PlatformError> {
+    let ui = Browser::new()?;
+    let mut tabs = Tabs::new();
+    refresh(&ui, &mut tabs);
+    let weak = ui.as_weak();
+    ui.on_action(move |cmd| {
+        let Some(ui) = weak.upgrade() else { return };
+        let tab = tabs.current();
+        match cmd.as_str() {
+            "go" => tab.navigate(&ui.get_address()),
+            "sample" => tab.navigate(otherwise::tabs::SAMPLE),
+            "back" => tab.step(false),
+            "forward" => tab.step(true),
+            "reload" => tab.navigate(tab.page.address()),
+            _ => return,
+        }
+        refresh(&ui, &mut tabs);
+    });
+    ui.run()
+}
