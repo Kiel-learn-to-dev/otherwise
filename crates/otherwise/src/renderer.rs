@@ -487,7 +487,7 @@ fn start_fetch_worker(
     Ok(tx)
 }
 
-static BROKER: std::sync::OnceLock<otherwise_net::Broker> = std::sync::OnceLock::new();
+pub(crate) static BROKER: std::sync::OnceLock<otherwise_net::Broker> = std::sync::OnceLock::new();
 /// Install the embedding application's broker before the first navigation.
 pub fn install_broker(broker: otherwise_net::Broker) -> bool {
     BROKER.set(broker).is_ok()
@@ -504,7 +504,9 @@ pub fn toggle_exception(address: &str) {
     }
 }
 fn default_broker() -> otherwise_net::Broker {
-    let broker = otherwise_net::Broker::new();
+    configure_filters(otherwise_net::Broker::new())
+}
+pub(crate) fn configure_filters(broker: otherwise_net::Broker) -> otherwise_net::Broker {
     // Development builds use the workspace beside target. Packaged builds
     // look beside the executable and never load lists from the working directory.
     let dir = std::env::current_exe().ok().and_then(|exe| {

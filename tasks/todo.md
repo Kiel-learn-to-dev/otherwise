@@ -88,7 +88,7 @@ Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Ki�
 - [x] **D5** document.cookie và CSP. Test HttpOnly, Secure, script và connect-src. net, runtime, script · M · dep D4b
 - [x] **D6a** Hồ sơ DPAPI theo user, ghi thay thế và khóa độc quyền. Test file hỏng, quá cỡ, mở lại. winprofile, tests · M · dep D5
 - [x] **D6b** Snapshot có phiên bản cho cookie có hạn và localStorage. Test hết hạn, logout, không giữ session. net, storage, profile · M · dep D6a,D3b
-- [ ] **D6c** Tích hợp host mở và đóng profile. Test hai tiến trình với profile riêng, sandbox bị từ chối. otherwise/main, tests · M · dep D6b
+- [x] **D6c** Tích hợp host mở và đóng profile. Test hai tiến trình với profile riêng, sandbox bị từ chối. otherwise/main, tests · M · dep D6b
 - [ ] **D7** WebCrypto theo nhóm API, vector chuẩn và giới hạn key usage. script, tests · M · dep D1b
 - [ ] **D8a** Kiểm tra WebAuthn origin, RP ID, challenge và timeout với backend giả. host, tests · M · dep D1b
 - [ ] **D8b** Windows WebAuthn với cửa sổ chủ, hủy và phản hồi cũ. host, tests · M · dep D8a

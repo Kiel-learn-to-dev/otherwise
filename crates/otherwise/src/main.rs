@@ -233,6 +233,16 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         return Ok(());
     }
+    let profile_root = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| slint::PlatformError::Other("Thiếu thư mục dữ liệu Windows".into()))?
+        .join("Otherwise");
+    std::fs::create_dir_all(&profile_root)
+        .map_err(|_| slint::PlatformError::Other("Không tạo được thư mục hồ sơ".into()))?;
+    let profile = otherwise::profile::HostProfile::open(&profile_root).map_err(|_| {
+        slint::PlatformError::Other("Hồ sơ đang được sử dụng hoặc không đọc được".into())
+    })?;
     let ui = Browser::new()?;
     let mut tabs = Tabs::new();
     refresh(&ui, &mut tabs);
@@ -280,6 +290,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         },
     );
+    let closing = tabs.clone();
     ui.on_action(move |cmd| {
         let mut tabs = tabs.borrow_mut();
         let Some(ui) = weak.upgrade() else { return };
@@ -324,5 +335,11 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.invoke_focus_address();
         }
     });
-    ui.run()
+    let result = ui.run();
+    monitor.stop();
+    closing.borrow_mut().items.clear();
+    profile
+        .finish()
+        .map_err(|_| slint::PlatformError::Other("Không lưu được hồ sơ".into()))?;
+    result
 }

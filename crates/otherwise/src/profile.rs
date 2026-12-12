@@ -39,6 +39,31 @@ pub fn decode(data: &[u8]) -> io::Result<(Broker, Storage)> {
     }
     Ok((broker, db))
 }
+pub struct HostProfile(winprofile::Profile);
+impl HostProfile {
+    pub fn open(parent: &std::path::Path) -> io::Result<Self> {
+        let profile = winprofile::Profile::open(parent)?;
+        if let Some((broker, storage)) = load(&profile)? {
+            let mut state = crate::storage::STORE.lock().map_err(|_| InvalidData)?;
+            if !crate::renderer::install_broker(crate::renderer::configure_filters(broker)) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            *state = storage;
+        }
+        Ok(Self(profile))
+    }
+    pub fn finish(self) -> io::Result<()> {
+        let Some(broker) = crate::renderer::BROKER.get() else {
+            return Ok(());
+        };
+        let bytes = {
+            let state = crate::storage::STORE.lock().map_err(|_| InvalidData)?;
+            encode(broker, &state)?
+        };
+        self.0.save(&bytes)
+    }
+}
+
 #[test]
 fn restore_after_logout() {
     let broker = otherwise_net::Broker::new();

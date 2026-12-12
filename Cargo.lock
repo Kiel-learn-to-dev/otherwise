@@ -3456,6 +3456,7 @@ dependencies = [
  "otherwise-script",
  "serde_json",
  "slint",
+ "tempfile",
  "winprofile",
  "winsandbox",
  "zeroize",

@@ -15,3 +15,6 @@ ipc = { path = "../ipc" }
 winsandbox = { path = "../winsandbox" }
 otherwise-net = { path = "../net" }
 otherwise-script = { path = "../script" }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
