@@ -70,6 +70,10 @@ pub struct Tab {
     future: Vec<(Page, f32)>,
     pub draft: String,
     pub scroll: f32,
+    pub dirty_form: bool,
+    pub active_io: bool,
+    pub discarded: bool,
+    pub discard_count: u32,
     authenticator: Option<std::sync::Arc<dyn crate::webauthn::Authenticator>>,
 }
 impl Tab {
@@ -78,6 +82,25 @@ impl Tab {
     }
     pub fn media_active(&self) -> bool {
         self.renderer.as_ref().is_some_and(|r| r.media_active)
+    }
+    pub fn safety(&self, is_active: bool) -> crate::policy::TabSafety {
+        let safety_known = matches!(self.page, Page::Blank | Page::Blocked)
+            || matches!(self.article, Some(State::Ready(..) | State::LocalOnly(..)));
+        crate::policy::classify_tab(crate::policy::TabSignals {
+            is_active,
+            media_active: self.media_active(),
+            dirty_form: self.dirty_form,
+            active_io: self.active_io,
+            safety_known,
+        })
+    }
+    pub fn discard(&mut self) {
+        self.renderer = None;
+        self.frame = None;
+        self.article = None;
+        self.identity.0.generation += 1;
+        self.discarded = true;
+        self.discard_count += 1;
     }
     pub fn set_authenticator(&mut self, auth: std::sync::Arc<dyn crate::webauthn::Authenticator>) {
         self.authenticator = Some(auth);
@@ -169,6 +192,7 @@ impl Tab {
                     }
                     self.page = Page::Local(url);
                 }
+                self.discarded = false;
                 self.article = Some(state);
             }
         }
@@ -224,6 +248,9 @@ impl Tab {
         self.page = page.clone();
         self.draft = page.address().into();
         self.scroll = 0.;
+        self.dirty_form = false;
+        self.active_io = false;
+        self.discarded = false;
     }
     pub fn step(&mut self, forward: bool) {
         let (src, dest) = if forward {
@@ -259,6 +286,44 @@ impl Tabs {
             items: vec![Tab::default()],
             active: 0,
         }
+    }
+    pub fn apply_memory_pressure(
+        &mut self,
+        pressure: crate::policy::MemoryPressure,
+    ) -> crate::policy::ReclaimReport {
+        use crate::policy::{ReclaimReport, TabSafety};
+        let mut report = ReclaimReport::default();
+        for (i, tab) in self.items.iter().enumerate() {
+            if matches!(tab.safety(i == self.active), TabSafety::Protected(_)) {
+                report.protected_tabs += 1;
+            }
+        }
+        if pressure.used_bytes <= pressure.budget_bytes {
+            return report;
+        }
+        let mut projected = pressure.used_bytes;
+        // Pass 1: evict off-screen paint caches on background tabs without stopping renderers.
+        for (i, tab) in self.items.iter_mut().enumerate() {
+            if i != self.active && tab.frame.take().is_some() {
+                report.frames_cleared += 1;
+            }
+        }
+        // Pass 2: discard only SafeToDiscard background tabs that hold a live renderer.
+        let est = pressure.per_tab_estimate_bytes.max(1);
+        for (i, tab) in self.items.iter_mut().enumerate() {
+            if projected <= pressure.budget_bytes {
+                break;
+            }
+            if tab.discarded || tab.renderer.is_none() {
+                continue;
+            }
+            if tab.safety(i == self.active) == TabSafety::SafeToDiscard {
+                tab.discard();
+                report.tabs_discarded += 1;
+                projected = projected.saturating_sub(est);
+            }
+        }
+        report
     }
     pub fn current(&mut self) -> &mut Tab {
         &mut self.items[self.active]

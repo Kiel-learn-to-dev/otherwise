@@ -101,3 +101,12 @@ Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Ch
 - [x] **E1** Bộ MSE thuần Rust, bộ đệm hữu hạn, backpressure và đồng hồ âm thanh chủ. Test append, remove, abort, quota, seek, underrun, ẩn video và mất thiết bị. media · M · dep D9
 - [x] **E2** Crate FFI `winmedia` nạp động Media Foundation, D3D11 và WASAPI có RAII guard và kiểm tra mất thiết bị. winmedia, docs/decisions/010-media.md · M · dep E1
 - [x] **E3** Gắn `MediaSource`, `SourceBuffer`, `HTMLMediaElement` vào JS và báo `media_active` về host. script, otherwise, tests · M · dep E1,E2
+
+### M-F · Chính sách tài nguyên và đo RAM (TAB-01, PERF-01)
+
+- [x] **F1** Chính sách tài nguyên tự động: không thu hồi theo thời gian, bảo vệ tab đang mở, phát media, form chưa lưu, I/O và trạng thái chưa rõ. policy, tabs, tests · M · dep E3
+- [ ] **F2** Kịch bản đo RAM toàn cây tiến trình (`WorkingSetPrivate` và `PrivateBytes`) và báo cáo cơ sở M-F. benchmarks/matrix.ps1, report-mf.md · S · dep F1
+
+### M-G · Đóng gói và nghiệm thu cuối (SPEC §5.3)
+
+- [ ] **G1** Pipeline đóng gói phát hành, `THIRD_PARTY_NOTICES.txt`, checksum, tài liệu nâng cấp/cập nhật bảo mật và bảng nghiệm thu cuối. scripts/package.ps1, docs/decisions/011-packaging-and-updates.md, checkpoint-final.md · M · dep F2
