@@ -55,7 +55,7 @@ pub fn content(tab: &tabs::Tab) -> (&str, &str) {
     use renderer::State;
     match tab.page {
         tabs::Page::River => match &tab.article {
-            Some(State::Ready(title, body)) => (title, body),
+            Some(State::Ready(title, body) | State::LocalOnly(title, body)) => (title, body),
             Some(State::Failed) => ("Không thể hiển thị bài", "Tiến trình đọc bài đã dừng."),
             _ => ("Đang mở bài…", ""),
         },

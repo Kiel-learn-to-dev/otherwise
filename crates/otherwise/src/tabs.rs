@@ -71,7 +71,17 @@ impl Tab {
                 self.renderer = Some(worker);
                 self.article = Some(State::Loading);
             }
-            Err(_) => self.article = Some(State::Failed),
+            Err(error) => {
+                // Only this embedded fixture may be parsed in the coordinator.
+                let (title, body) = crate::article(crate::RIVER);
+                self.article = Some(State::LocalOnly(
+                    title,
+                    format!(
+                        "Chỉ đọc bài cục bộ. Không tạo được AppContainer ({:?}).\n\n{body}",
+                        error.kind()
+                    ),
+                ));
+            }
         }
     }
     pub fn poll(&mut self) -> bool {

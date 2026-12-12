@@ -190,16 +190,16 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Chạy renderer trong AppContainer với quyền tối thiểu. FFI Windows đặt sau một API hẹp, mỗi khối `unsafe` giải thích điều kiện an toàn, vòng đời và thread sở hữu (SPEC §6). Nếu không tạo được sandbox, chỉ cho phép trang cục bộ tin cậy và **không** mở Internet.
 
 **Tiêu chí chấp nhận:**
-- [ ] Kiểm thử âm do renderer tự thử trong sandbox: đọc tệp ngoài vùng được cấp bị từ chối; tạo tiến trình con bị từ chối; mở kết nối mạng bị từ chối.
-- [ ] Khi tạo sandbox thất bại, bộ điều phối chuyển sang chế độ chỉ-cục-bộ, ghi rõ lý do, không âm thầm chạy ngoài sandbox.
-- [ ] `docs/decisions/` có bản ghi: cách làm, giới hạn đã biết, những gì chưa kiểm chứng.
+- [x] Kiểm thử âm do renderer tự thử trong sandbox: đọc tệp ngoài vùng được cấp bị từ chối; tạo tiến trình con bị từ chối; mở kết nối mạng bị từ chối.
+- [x] Khi tạo sandbox thất bại, bộ điều phối chuyển sang chế độ chỉ-cục-bộ, ghi rõ lý do, không âm thầm chạy ngoài sandbox.
+- [x] `docs/decisions/` có bản ghi: cách làm, giới hạn đã biết, những gì chưa kiểm chứng.
 
 **Phụ thuộc:** T8. **File:** `crates/winsandbox/*` (mới, nơi duy nhất cho `unsafe`), `renderer.rs`, `docs/decisions/*.md`. **Phạm vi:** L, tách tiếp thành 9a (tạo tiến trình trong AppContainer) và 9b (các kiểm thử âm) khi bắt đầu.
 **Rủi ro:** cần `doubt-driven-development` và người dùng xác nhận trước khi merge, vì thay đổi quyền tiến trình.
 
 ### ★ Checkpoint 2 — Cách ly
-- [ ] Cổng chuẩn xanh; các kiểm thử âm SEC-01 của IPC và sandbox đạt.
-- [ ] Ghi rõ mục SEC-01 nào đã đạt, chưa đạt, chưa thử (cách ly site, TLS sai tên miền sẽ ở Phase 3).
+- [x] Cổng chuẩn xanh; các kiểm thử âm SEC-01 của IPC và sandbox đạt.
+- [x] Ghi rõ mục SEC-01 nào đã đạt, chưa đạt, chưa thử (cách ly site, TLS sai tên miền sẽ ở Phase 3).
 - [ ] **Người dùng xem lại.** Không sang Phase 3 nếu sandbox chưa dùng được hoặc chưa chấp nhận chế độ chỉ-cục-bộ.
 
 ---

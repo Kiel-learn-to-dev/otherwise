@@ -62,7 +62,8 @@ fn tab_failure_and_retry() {
     let mut tab = Tab::default();
     tab.navigate(SAMPLE);
     tab.ensure_renderer(std::path::Path::new("missing-renderer.exe"));
-    assert_eq!(tab.article, Some(State::Failed));
+    assert!(matches!(tab.article, Some(State::LocalOnly(..))));
+    assert!(otherwise::content(&tab).1.contains("AppContainer"));
     tab.navigate(SAMPLE);
     tab.ensure_renderer(env!("CARGO_BIN_EXE_otherwise").as_ref());
     let start = Instant::now();

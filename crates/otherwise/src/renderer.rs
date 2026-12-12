@@ -3,7 +3,6 @@ use ipc::{Document, Error, Kind, receive, send};
 use std::{
     io::{self, Read},
     path::Path,
-    process::{Child, Command, Stdio},
     sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
 };
@@ -13,6 +12,7 @@ pub enum State {
     Loading,
     Unchanged,
     Ready(String, String),
+    LocalOnly(String, String),
     Failed,
     Discarded,
 }
@@ -57,21 +57,16 @@ fn decode(bytes: &[u8]) -> Option<State> {
 }
 
 pub struct Renderer {
-    child: Child,
+    child: winsandbox::Process,
     doc: Document,
     deadline: Instant,
-    result: Receiver<(Option<State>, std::process::ChildStdin)>,
+    result: Receiver<(Option<State>, std::io::PipeWriter)>,
     ready: bool,
 }
 impl Renderer {
     pub fn launch(exe: &Path, doc: Document) -> io::Result<Self> {
-        let child = Command::new(exe)
-            .arg("--renderer")
-            .args([doc.tab, doc.id, doc.generation].map(|n| n.to_string()))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+        let args = format!("--renderer {} {} {}", doc.tab, doc.id, doc.generation);
+        let child = winsandbox::launch(exe, &args)?;
         let (tx, result) = ipc::queue();
         let mut renderer = Self {
             doc,
@@ -106,11 +101,10 @@ impl Renderer {
         Ok(renderer)
     }
     pub fn exited(&mut self) -> bool {
-        !matches!(self.child.try_wait(), Ok(None))
+        !matches!(self.child.wait(Duration::ZERO), Ok(None))
     }
     pub fn stop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.child.stop();
     }
     pub fn poll(&mut self, current: Document) -> State {
         if current != self.doc {
