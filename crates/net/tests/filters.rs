@@ -20,3 +20,21 @@ fn cosmetics_respect_site_and_exceptions() {
     assert_eq!(f.cosmetics("https://news.example.org/"), "#promo");
     assert_eq!(f.cosmetics("https://example.com/"), ".banner");
 }
+
+#[test]
+#[ignore = "requires pinned local snapshots"]
+fn snapshot() {
+    let f = Filters::load(std::path::Path::new("../../filters-local")).unwrap();
+    assert!(f.cosmetics("http://127.0.0.1:1234/article").is_empty());
+    let rules = f.cosmetics("https://example.com/article");
+    assert!(
+        rules.lines().any(|s| s == ".ADFooter"),
+        "{} {:?}",
+        rules.len(),
+        rules
+            .lines()
+            .filter(|s| s.starts_with(".AD"))
+            .take(6)
+            .collect::<Vec<_>>()
+    );
+}

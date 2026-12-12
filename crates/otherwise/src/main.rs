@@ -19,6 +19,8 @@ slint::slint! {
     preferred-width: 820px;
     preferred-height: 540px;
     background: Palette.background;
+    in property <bool> filter-available;
+    in property <bool> exempt;
     in property <bool> can-back;
     in property <bool> can-forward;
     in-out property <string> address;
@@ -145,9 +147,10 @@ slint::slint! {
     }
     menu := PopupWindow {
         x: root.width - 215px; y: 50px;
-        width: 205px; height: 128px;
+        width: 205px; height: 170px;
         VerticalLayout {
             padding: 6px;
+            Button { enabled: root.filter-available; text: root.exempt ? "Bật lọc cho trang này" : "Tắt lọc cho trang này"; clicked => { menu.close(); root.action("filter"); } }
             Button { text: "Tab mới"; clicked => { menu.close(); root.action("new"); } }
             Button { text: "Đóng tab"; clicked => { menu.close(); root.action("close"); } }
             Button { text: "Bến đò buổi sớm"; clicked => { menu.close(); root.action("sample"); } }
@@ -156,6 +159,11 @@ slint::slint! {
  }
 }
 fn display(ui: &Browser, tab: &otherwise::tabs::Tab) {
+    let exception = otherwise::renderer::exception(tab.page.address());
+    ui.set_filter_available(
+        exception.is_some() && !matches!(tab.article, Some(otherwise::renderer::State::Loading)),
+    );
+    ui.set_exempt(exception.unwrap_or_default());
     let (heading, body) = otherwise::content(tab);
     let color = |c: u32| slint::Color::from_argb_encoded(0xff000000 | c);
     let items: Vec<DrawItem> = tab
@@ -290,6 +298,10 @@ fn main() -> Result<(), slint::PlatformError> {
             "sample" => tab.navigate(otherwise::tabs::SAMPLE),
             "back" => tab.step(false),
             "forward" => tab.step(true),
+            "filter" if ui.get_filter_available() => {
+                otherwise::renderer::toggle_exception(tab.page.address());
+                tab.reload();
+            }
             "reload" => tab.reload(),
             "new" => tabs.add(),
             "cycle" => tabs.cycle(),

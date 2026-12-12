@@ -24,3 +24,9 @@ Chạy ./benchmarks/filters.ps1, ba tiến trình mới Release x64. Đọc Priv
 C2 nạp một lần trong luồng IPC khi mở trang HTTP đầu tiên. Nếu thiếu bộ đã kiểm tra, bản thử loopback ghi cảnh báo và chỉ chặn hai mẫu script /ads.js và /tracker.js. Broker kiểm tra URL tài liệu từng hop, dùng URL cuối của tài liệu làm nguồn cho module. Chưa mở Internet.
 
 C3a gửi selector class và ID đơn giản qua IPC tối đa 256 KiB mỗi tài liệu. Selector phức tạp, thủ tục và phần vượt giới hạn chưa áp dụng. Tính lại trên cây tài liệu khi layout, không sửa DOM hay xuyên shadow root. Chi phí sao chép theo tab chưa nằm trong phép đo C1.
+
+C3b dùng hostname chuẩn hóa không gồm cổng, không chia sẻ với tên miền con. Ngoại lệ chỉ tồn tại trong phiên. Tab đang xem tải lại khi đổi ngoại lệ. Kiểm thử tách riêng vì EasyList có ngoại lệ generichide cho 127.0.0.1.
+
+- cargo test --locked -p otherwise-net --test filters snapshot -- --ignored kiểm tra snapshot thật và khác biệt giữa loopback và example.com.
+- cargo test --locked -p otherwise --test local filter_reload -- --ignored --exact dùng broker có quy tắc cục bộ, kiểm tra lệnh vẽ qua ba lần tải trong AppContainer.
+- reversible_exceptions kiểm tra hai hostname trong matcher, không kết nối ra ngoài. Chưa tự động nhấn menu hoặc kiểm tra trên hai site Internet thật.

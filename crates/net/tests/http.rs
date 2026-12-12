@@ -135,3 +135,23 @@ fn block_before_connect_and_after_redirect() {
         std::io::ErrorKind::WouldBlock
     );
 }
+
+#[test]
+fn reversible_exceptions() {
+    let (url, served) = server(vec![ok("allowed")]);
+    let broker = Broker::new().with_filters(otherwise_net::filters::Filters::parse(
+        "/start$document\n##.ad",
+    ));
+    assert_eq!(broker.get(&url).unwrap_err(), Error::Blocked);
+    broker.toggle_exception(&url);
+    assert!(broker.exempt("http://127.0.0.1:81/other"));
+    assert!(!broker.exempt("https://example.com"));
+    assert!(broker.get(&url).unwrap().cosmetics.is_empty());
+    broker.toggle_exception(&url);
+    assert_eq!(broker.get(&url).unwrap_err(), Error::Blocked);
+    assert_eq!(served.join().unwrap().len(), 1);
+    broker.toggle_exception("https://example.com");
+    assert!(broker.exempt("https://example.com/x"));
+    assert!(!broker.exempt("https://other.example.com"));
+    assert!(!broker.exempt(&url));
+}

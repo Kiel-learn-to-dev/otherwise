@@ -26,7 +26,9 @@ impl Filters {
             };
             list.push(selector[1..].to_owned());
         }
-        Self(Engine::new_with_list_text(text), classes, ids)
+        let mut set = adblock::FilterSet::new(false);
+        set.add_filter_list(text.to_owned(), Default::default());
+        Self(Engine::new_with_filter_set(set), classes, ids)
     }
     pub fn cosmetics(&self, url: &str) -> String {
         let rules = self.0.url_cosmetic_resources(url);

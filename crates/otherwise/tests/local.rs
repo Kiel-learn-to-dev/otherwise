@@ -203,3 +203,50 @@ fn module_from_page_directory() {
     assert_eq!(otherwise::content(&tab).1, "đã tải");
     task.join().unwrap();
 }
+
+#[test]
+#[ignore = "requires an isolated broker session"]
+fn filter_reload() {
+    assert!(otherwise::renderer::install_broker(
+        otherwise_net::Broker::new().with_filters(otherwise_net::filters::Filters::parse(
+            "127.0.0.1##.ADFooter"
+        ))
+    ));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/article", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            for line in BufReader::new(&stream).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let body = "<p>news</p><div class='ADFooter'>sponsor</div>";
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        }
+    });
+    let mut tab = Tab::default();
+    tab.navigate(&url);
+    for i in 0..3 {
+        if i > 0 {
+            otherwise::renderer::toggle_exception(tab.page.address());
+            tab.reload();
+        }
+        load(&mut tab);
+        assert_eq!(otherwise::renderer::exception(&url), Some(i == 1));
+        let start = Instant::now();
+        while !tab.update_layout(400.) {
+            assert!(
+                start.elapsed() < Duration::from_secs(6),
+                "{:?}",
+                tab.article
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        let commands = &tab.frame.as_ref().unwrap().commands;
+        assert!(commands.iter().any(|c| c.text == "news"));
+        assert_eq!(commands.iter().any(|c| c.text == "sponsor"), i == 1);
+    }
+    server.join().unwrap();
+}

@@ -24,7 +24,18 @@ impl std::fmt::Debug for Page {
     }
 }
 #[derive(Clone)]
-pub struct Broker(ureq::Agent, std::sync::Arc<filters::Filters>);
+pub struct Broker(
+    ureq::Agent,
+    std::sync::Arc<filters::Filters>,
+    std::sync::Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
+);
+fn site(address: &str) -> Option<String> {
+    let url = Url::parse(address).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    Some(url.host_str()?.to_owned())
+}
 enum Resource<'a> {
     Document,
     Module(&'a str),
@@ -79,7 +90,19 @@ impl Broker {
             std::sync::Arc::new(filters::Filters::parse(
                 "/ads.js$script\n/tracker.js$script",
             )),
+            Default::default(),
         )
+    }
+    pub fn exempt(&self, address: &str) -> bool {
+        site(address).is_some_and(|host| self.2.read().is_ok_and(|sites| sites.contains(&host)))
+    }
+    pub fn toggle_exception(&self, address: &str) {
+        if let Some(host) = site(address)
+            && let Ok(mut sites) = self.2.write()
+            && !sites.remove(&host)
+        {
+            sites.insert(host);
+        }
     }
     pub fn with_filters(mut self, filters: filters::Filters) -> Self {
         self.1 = std::sync::Arc::new(filters);
@@ -125,7 +148,8 @@ impl Broker {
                 Resource::Document => (url.as_str(), "document"),
                 Resource::Module(base) => (base, "script"),
             };
-            if self.1.blocks(url.as_str(), source, kind) {
+            let exempt = self.exempt(source);
+            if !exempt && self.1.blocks(url.as_str(), source, kind) {
                 return Err(Error::Blocked);
             }
             let module = matches!(resource, Resource::Module(_));
@@ -185,7 +209,7 @@ impl Broker {
                         .read_to_vec()
                         .map_err(|_| Error::Body)?;
                     return Ok(Page {
-                        cosmetics: if module {
+                        cosmetics: if module || exempt {
                             String::new()
                         } else {
                             self.1.cosmetics(url.as_str())
