@@ -51,7 +51,7 @@ A7 đã so danh sách lệnh sau thay đổi với dựng lại toàn bộ. Chư
 
 Chạy cổng chuẩn sau từng task. Dùng cargo test --locked -p otherwise-script cho B1–B4 và cargo test --locked -p otherwise --test renderer cho B5. Đối chiếu sau B2, B4 và B5.
 
-- [ ] **B1** Boa 0.22 với giới hạn vòng lặp, stack và đệ quy. Kiểm tra Unicode, ngoại lệ và ngắt script. crates/script, Cargo.toml, Cargo.lock · M · dep A7
+- [x] **B1** Boa 0.22 với giới hạn vòng lặp, stack và đệ quy. Kiểm tra Unicode, ngoại lệ và ngắt script. crates/script, Cargo.toml, Cargo.lock · M · dep A7
 - [ ] **B2** Microtask hữu hạn, timer có hủy. Kiểm tra thứ tự Promise/timer và quá tải. script/src/jobs.rs, lib.rs · S · dep B1
 - [ ] **B3** Wrapper DOM theo tài liệu. Kiểm tra identity, text, thuộc tính, gỡ và gắn lại. script/src/dom.rs, engine/src/dom.rs, lib.rs · M · dep B2
 - [ ] **B4** Event listener và thu hồi tham chiếu. Kiểm tra removeEventListener, vòng tham chiếu và node có JS giữ. script/src/events.rs, dom.rs, tests · M · dep B3
