@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use boa_engine::{Context, JsNativeError, JsResult, JsValue, Source};
 
+mod fetch;
 mod jobs;
 use std::{rc::Rc, time::Instant};
 pub struct Realm {
@@ -8,6 +9,7 @@ pub struct Realm {
     cx: Context,
     loader: Rc<modules::Loader>,
     sweep: Option<boa_engine::JsObject>,
+    on_fetch: Option<boa_engine::JsObject>,
 }
 impl Realm {
     pub fn new() -> JsResult<Self> {
@@ -31,6 +33,7 @@ impl Realm {
             jobs,
             loader,
             sweep: None,
+            on_fetch: None,
         })
     }
     pub fn eval(&mut self, source: &str) -> JsResult<JsValue> {

@@ -288,3 +288,56 @@ fn storage_tabs_and_reload() {
     assert_eq!(otherwise::content(&b).1, "0");
     server.join().unwrap();
 }
+#[test]
+fn async_fetch() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/page", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        for (path, body) in [
+            (
+                "/page",
+                r#"<p>pending</p><script>
+    const ctrl=new AbortController();
+    let aborted=false;
+    fetch('/never',{signal:ctrl.signal}).catch(e=>aborted=e.name==='AbortError');
+    ctrl.abort();
+    fetch(new Request('/data')).then(r=>r.json()).then(obj=>{
+        document.querySelector('p').textContent=aborted?obj.value:'failed';
+    });
+    </script>"#,
+            ),
+            ("/data", r#"{"value":"done"}"#),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(&stream).lines();
+            assert_eq!(
+                lines.next().unwrap().unwrap(),
+                format!("GET {path} HTTP/1.1")
+            );
+            for line in lines {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        }
+    });
+    let mut tab = Tab::default();
+    tab.navigate(&url);
+    load(&mut tab);
+    assert_eq!(otherwise::content(&tab).1, "pending");
+    let start = Instant::now();
+    loop {
+        tab.update_layout(410.);
+        if tab
+            .frame
+            .as_ref()
+            .is_some_and(|f| f.commands.iter().any(|c| c.text == "done"))
+        {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(6));
+        thread::sleep(Duration::from_millis(20));
+    }
+    server.join().unwrap();
+}

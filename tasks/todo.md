@@ -83,7 +83,7 @@ Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Ki�
 - [x] **D3a** Kho storage tại host theo origin, session theo tab. Test quota, xóa, đóng tab và hai origin. otherwise/storage.rs, ipc · M · dep D1b
 - [x] **D3b** Định tuyến yêu cầu khi nạp và khi có timer, tích hợp API Storage. Kiểm tra chéo tab, reload và phản hồi cũ. renderer, runtime, script, tests · M · dep D3a
 - [x] **D4a1** Broker Fetch GET/POST cùng origin, giới hạn body, không gửi lại POST. net, tests/http.rs · M · dep D1b,D2
-- [ ] **D4a2** Fetch, Request, Response, AbortSignal và IPC bất đồng bộ. Test timer, hủy và điều hướng. runtime, script, ipc, tests · M · dep D4a1
+- [x] **D4a2** Fetch, Request, Response, AbortSignal và IPC bất đồng bộ. Test timer, hủy và điều hướng. runtime, script, ipc, tests · M · dep D4a1
 - [ ] **D4b** CORS, preflight, credentials, redirect và lọc phản hồi. Test đọc chéo origin bị từ chối. net, tests · M · dep D4a2
 - [ ] **D5** document.cookie và CSP. Test HttpOnly, Secure, script và connect-src. net, runtime, script · M · dep D4b
 - [ ] **D6** Hồ sơ Windows, bảo vệ bí mật và ghi nguyên tử. Test mở lại, hết hạn, logout, lỗi file. profile, tests · M · dep D3b,D5

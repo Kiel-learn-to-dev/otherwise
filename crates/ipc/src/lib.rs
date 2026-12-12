@@ -26,6 +26,8 @@ pub enum Kind {
     Cosmetics,
     StorageRequest,
     StorageReply,
+    FetchRequest,
+    FetchReply,
 }
 
 impl Kind {
@@ -34,7 +36,7 @@ impl Kind {
             Self::Hello | Self::Ready => 0,
             Self::Parse => 65536,
             Self::ModuleSource => 65540,
-            Self::StorageRequest => 69640,
+            Self::StorageRequest | Self::FetchRequest | Self::FetchReply => 69640,
             Self::StorageReply => 65541,
             Self::ModuleRequest => 2052,
             Self::ScriptPolicy => 1,
@@ -173,5 +175,30 @@ pub fn storage_fields(data: &[u8]) -> Result<(u8, u8, &str, &str), Error> {
         action,
         std::str::from_utf8(k).map_err(|_| Error::Permission)?,
         std::str::from_utf8(v).map_err(|_| Error::Permission)?,
+    ))
+}
+
+pub fn fetch_packet(code: u16, url: &str, body: &str) -> Result<Vec<u8>, Error> {
+    if url.len() > 4096 || body.len() > 65536 {
+        return Err(Error::Size);
+    }
+    let mut data = code.to_le_bytes().to_vec();
+    data.extend((url.len() as u16).to_le_bytes());
+    data.extend(url.as_bytes());
+    data.extend(body.as_bytes());
+    Ok(data)
+}
+pub fn fetch_fields(data: &[u8]) -> Result<(u16, &str, &str), Error> {
+    let (&[a, b, c, d], data) = data.split_first_chunk::<4>().ok_or(Error::Truncated)?;
+    let (url, body) = data
+        .split_at_checked(u16::from_le_bytes([c, d]) as usize)
+        .ok_or(Error::Truncated)?;
+    if url.len() > 4096 || body.len() > 65536 {
+        return Err(Error::Size);
+    }
+    Ok((
+        u16::from_le_bytes([a, b]),
+        std::str::from_utf8(url).map_err(|_| Error::Permission)?,
+        std::str::from_utf8(body).map_err(|_| Error::Permission)?,
     ))
 }

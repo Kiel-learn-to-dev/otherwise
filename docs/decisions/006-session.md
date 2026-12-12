@@ -7,3 +7,5 @@ D2 dùng cookie 0.18.4 (MIT hoặc Apache-2.0, Rust 1.56, không bật feature b
 Bản thử cô lập từng origin loopback kể cả cổng, từ chối Domain khác host và Partitioned. Chưa xử lý đầy đủ site đăng ký, iframe, điều hướng do bên thứ ba khởi tạo, cookie phân vùng hay lưu phiên qua khởi động. Chưa dùng cho tài khoản thật.
 
 D3 lưu Web Storage ở host, gắn origin cuối, thêm mã tab cho sessionStorage. Mỗi vùng tối đa 1024 mục, 256 KiB UTF-8, tổng cộng tối đa 128 vùng. Hỗ trợ getItem, setItem, removeItem, clear, key và length. Không hỗ trợ thuộc tính có tên, sự kiện storage hay lưu localStorage qua khởi động. IPC đồng bộ tối đa 4096 thao tác mỗi tài liệu. Mỗi tài liệu đang hoạt động giữ một luồng đọc phía host để phục vụ timer.
+
+D4a hỗ trợ GET và POST văn bản tối đa 64 KiB, Promise, đọc text hoặc JSON. Một luồng theo tài liệu xử lý tuần tự tối đa 4 yêu cầu đang chờ, 128 yêu cầu mỗi tài liệu. AbortSignal trước khi gửi hủy tác vụ, sau khi gửi loại kết quả tại JS nhưng chưa ngắt I/O. Không tự gửi lại POST. Cập nhật phạm vi GET của quyết định 002, vẫn chỉ cho phép loopback.

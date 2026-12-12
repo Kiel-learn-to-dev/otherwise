@@ -259,10 +259,39 @@ impl Renderer {
                 {
                     return;
                 }
-                while let Ok((kind, bytes)) =
-                    ipc::receive_allowed(&mut output, doc, &[Kind::Frame, Kind::StorageRequest])
-                {
-                    if kind == Kind::Frame {
+                let mut fetches = None;
+                let mut serial = 0u32;
+                while let Ok((kind, bytes)) = ipc::receive_allowed(
+                    &mut output,
+                    doc,
+                    &[Kind::Frame, Kind::StorageRequest, Kind::FetchRequest],
+                ) {
+                    if kind == Kind::FetchRequest {
+                        if !allow || serial >= 128 {
+                            break;
+                        }
+                        let Some(access) = authority.as_ref() else {
+                            break;
+                        };
+                        let Ok(base) = access.base(doc) else { break };
+                        serial += 1;
+                        let Ok(data) = ipc::numbered(&bytes, serial) else {
+                            break;
+                        };
+                        if fetches.is_none() {
+                            fetches = start_fetch_worker(
+                                doc,
+                                base.to_owned(),
+                                writer.clone(),
+                                active.clone(),
+                            )
+                            .ok();
+                        }
+                        let Some(queue) = &fetches else { break };
+                        if queue.try_send((serial, data.to_vec())).is_err() {
+                            break;
+                        }
+                    } else if kind == Kind::Frame {
                         if !pending.swap(false, std::sync::atomic::Ordering::AcqRel)
                             || frames.try_send(bytes).is_err()
                         {
@@ -377,6 +406,48 @@ impl Drop for Renderer {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+type FetchQueue = std::sync::mpsc::SyncSender<(u32, Vec<u8>)>;
+fn start_fetch_worker(
+    doc: Document,
+    base: String,
+    writer: std::sync::Arc<std::sync::Mutex<PipeWriter>>,
+    active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> io::Result<FetchQueue> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(u32, Vec<u8>)>(4);
+    std::thread::Builder::new()
+        .name("document-fetch".into())
+        .spawn(move || {
+            let live = || active.load(std::sync::atomic::Ordering::Acquire);
+            while let Ok((seq, data)) = rx.recv() {
+                if !live() {
+                    break;
+                }
+                let Ok((code, url, body)) = ipc::fetch_fields(&data) else {
+                    break;
+                };
+                let post = match code {
+                    0 if body.is_empty() => None,
+                    1 => Some(body),
+                    _ => break,
+                };
+                let Some(broker) = BROKER.get() else { break };
+                let reply = broker
+                    .request(&base, url, post, live)
+                    .ok()
+                    .and_then(|r| ipc::fetch_packet(r.status, &r.url, &r.body).ok())
+                    .unwrap_or_else(|| vec![0; 4]);
+                if !live() {
+                    break;
+                }
+                let Ok(mut output) = writer.lock() else { break };
+                if ipc::send_numbered(&mut *output, doc, Kind::FetchReply, seq, &reply).is_err() {
+                    break;
+                }
+            }
+        })?;
+    Ok(tx)
 }
 
 static BROKER: std::sync::OnceLock<otherwise_net::Broker> = std::sync::OnceLock::new();

@@ -4,6 +4,10 @@ use ipc::{Document as Identity, Error, Kind, send};
 use otherwise_script::Realm;
 use std::{io, sync::mpsc::RecvTimeoutError, time::Instant};
 
+enum Input {
+    Viewport(f32),
+    Fetch(Vec<u8>),
+}
 enum Runtime {
     Static(Document),
     Script(Box<Realm>),
@@ -105,6 +109,23 @@ impl Runtime {
             })
             .map_err(|_| Error::Permission)?;
         realm.attach(document).map_err(|_| Error::Size)?;
+        realm
+            .install_fetch(move |sequence, url, post| {
+                let Ok(data) =
+                    ipc::fetch_packet(u16::from(post.is_some()), url, post.unwrap_or_default())
+                else {
+                    return false;
+                };
+                ipc::send_numbered(
+                    &mut io::stdout().lock(),
+                    id,
+                    Kind::FetchRequest,
+                    sequence,
+                    &data,
+                )
+                .is_ok()
+            })
+            .map_err(|_| Error::Size)?;
         scripts.sort_by_key(|(module, _)| *module);
         for (module, source) in scripts {
             if module {
@@ -136,7 +157,7 @@ impl Runtime {
 pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(), Error> {
     let mut doc = engine::parse(source).ok_or(Error::Size)?;
     doc.set_cosmetics(cosmetics);
-    let (tx, rx) = ipc::queue();
+    let (tx, rx) = std::sync::mpsc::sync_channel(5);
     let (responses, replies) = ipc::queue();
     let (storage_tx, storage_rx) = ipc::queue();
     std::thread::Builder::new()
@@ -146,12 +167,25 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
             while let Ok((kind, bytes)) = ipc::receive_allowed(
                 &mut input,
                 id,
-                &[Kind::Viewport, Kind::ModuleSource, Kind::StorageReply],
+                &[
+                    Kind::Viewport,
+                    Kind::ModuleSource,
+                    Kind::StorageReply,
+                    Kind::FetchReply,
+                ],
             ) {
                 match kind {
+                    Kind::FetchReply => {
+                        if tx.try_send(Input::Fetch(bytes)).is_err() {
+                            break;
+                        }
+                    }
                     Kind::Viewport => {
                         let Ok(raw) = bytes.try_into() else { break };
-                        if tx.try_send(f32::from_le_bytes(raw)).is_err() {
+                        if tx
+                            .try_send(Input::Viewport(f32::from_le_bytes(raw)))
+                            .is_err()
+                        {
                             break;
                         }
                     }
@@ -209,10 +243,25 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
         } else {
             break;
         };
+        let width = match width {
+            Input::Viewport(w) => w,
+            Input::Fetch(data) => {
+                let Runtime::Script(r) = &mut runtime else {
+                    return Err(Error::Permission);
+                };
+                let (seq, data) = data.split_first_chunk::<4>().ok_or(Error::Truncated)?;
+                let (status, url, body) = ipc::fetch_fields(data)?;
+                r.complete_fetch(u32::from_le_bytes(*seq), status, url, body)
+                    .map_err(|_| Error::Stale)?;
+                continue;
+            }
+        };
         let list = runtime
             .read(|doc| engine::paint::build(doc, width))?
             .ok_or(Error::Size)?;
-        let mut bytes = vec![u8::from(runtime.deadline().is_some())];
+        let mut bytes = vec![u8::from(
+            runtime.deadline().is_some() || matches!(&runtime,Runtime::Script(r) if r.fetching()),
+        )];
         bytes.extend(crate::frame::encode(&list));
         send(&mut io::stdout().lock(), id, Kind::Frame, &bytes)?;
     }
