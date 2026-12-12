@@ -86,10 +86,12 @@ Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Ki�
 - [x] **D4a2** Fetch, Request, Response, AbortSignal và IPC bất đồng bộ. Test timer, hủy và điều hướng. runtime, script, ipc, tests · M · dep D4a1
 - [x] **D4b** CORS, preflight, credentials, redirect và lọc phản hồi. Test đọc chéo origin bị từ chối. net, tests · M · dep D4a2
 - [x] **D5** document.cookie và CSP. Test HttpOnly, Secure, script và connect-src. net, runtime, script · M · dep D4b
-- [ ] **D6** Hồ sơ Windows, bảo vệ bí mật và ghi nguyên tử. Test mở lại, hết hạn, logout, lỗi file. profile, tests · M · dep D3b,D5
+- [x] **D6a** Hồ sơ DPAPI theo user, ghi thay thế và khóa độc quyền. Test file hỏng, quá cỡ, mở lại. winprofile, tests · M · dep D5
+- [ ] **D6b** Snapshot có phiên bản cho cookie có hạn và localStorage. Test hết hạn, logout, không giữ session. net, storage, profile · M · dep D6a,D3b
+- [ ] **D6c** Tích hợp host mở và đóng profile. Test hai tiến trình với profile riêng, sandbox bị từ chối. otherwise/main, tests · M · dep D6b
 - [ ] **D7** WebCrypto theo nhóm API, vector chuẩn và giới hạn key usage. script, tests · M · dep D1b
 - [ ] **D8a** Kiểm tra WebAuthn origin, RP ID, challenge và timeout với backend giả. host, tests · M · dep D1b
 - [ ] **D8b** Windows WebAuthn với cửa sổ chủ, hủy và phản hồi cũ. host, tests · M · dep D8a
-- [ ] **D9** Kiểm tra SEC-01 và trang công khai trước khi người dùng xác thực. Ghi riêng AUTH-01, PASS-01, đăng xuất. tasks, benchmarks · M · dep D6,D7,D8b
+- [ ] **D9** Kiểm tra SEC-01 và trang công khai trước khi người dùng xác thực. Ghi riêng AUTH-01, PASS-01, đăng xuất. tasks, benchmarks · M · dep D6c,D7,D8b
 
-Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6 và D8b. Chia nhỏ thêm khi xác định phạm vi theo mã thực tế.
+Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Chia nhỏ thêm khi xác định phạm vi theo mã thực tế.

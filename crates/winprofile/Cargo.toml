@@ -1,0 +1,11 @@
+[package]
+name = "winprofile"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windows-sys = {version = "=0.61.2", features=["Win32_Foundation","Win32_Security_Cryptography","Win32_Security_Authorization","Win32_Storage_FileSystem"]}
+zeroize = "=1.9.2"
+tempfile = "=3.27.0"
