@@ -244,6 +244,11 @@ impl Broker {
 #[cfg(test)]
 mod tls;
 
+pub fn local_origin(input: &str) -> Option<String> {
+    let url = Url::parse(input).ok()?;
+    check(&url).ok()?;
+    Some(url.origin().ascii_serialization())
+}
 pub fn local_address(input: &str) -> Option<String> {
     let url = Url::parse(input).ok()?;
     check(&url).ok()?;

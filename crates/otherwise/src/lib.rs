@@ -1,3 +1,4 @@
+mod authority;
 pub mod tabs;
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use crate::authority::Authority;
 use ipc::{Document, Error, Kind, receive, send};
 use std::{
     io::{self, PipeReader, PipeWriter},
@@ -86,8 +87,9 @@ pub struct Renderer {
     child: winsandbox::Process,
     doc: Document,
     deadline: Instant,
-    result: Receiver<(Option<State>, Pipes, Option<String>)>,
+    result: Receiver<(Option<State>, Pipes, Option<Authority>)>,
     pub address: Option<String>,
+    authority: Option<Authority>,
     active: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ready: bool,
     pub timers: bool,
@@ -106,6 +108,7 @@ impl Renderer {
             pipes: None,
             active: active.clone(),
             address: None,
+            authority: None,
             doc,
             deadline: Instant::now() + Duration::from_secs(if address.is_some() { 32 } else { 5 }),
             result,
@@ -126,7 +129,7 @@ impl Renderer {
         std::thread::Builder::new()
             .name("document-ipc".into())
             .spawn(move || {
-                let mut final_url = None;
+                let mut authority = None;
                 let mut exchange = || -> Result<State, Error> {
                     send(&mut input, doc, Kind::Hello, &[])?;
                     receive(&mut output, doc, Kind::Ready)?;
@@ -141,7 +144,8 @@ impl Renderer {
                             Ok(page) => {
                                 allow = page.allow_scripts;
                                 cosmetics = page.cosmetics;
-                                final_url = Some(page.address);
+                                authority =
+                                    Some(Authority::new(doc, &page.address, active.clone())?);
                                 page.html
                             }
                             Err(err) => return Ok(State::Network(err)),
@@ -161,7 +165,8 @@ impl Renderer {
                         if !allow || i == 16 {
                             return Err(Error::Permission);
                         }
-                        let base = final_url.as_deref().ok_or(Error::Permission)?;
+                        let access = authority.as_ref().ok_or(Error::Permission)?;
+                        let base = access.base(doc)?;
                         let path = std::str::from_utf8(&request).map_err(|_| Error::Permission)?;
                         let source = BROKER
                             .get()
@@ -170,13 +175,14 @@ impl Renderer {
                                 active.load(std::sync::atomic::Ordering::Acquire)
                             })
                             .map_err(|_| Error::Permission)?;
+                        access.origin(doc)?;
                         send(&mut input, doc, Kind::ModuleSource, source.as_bytes())?;
                     }
                     Err(Error::Size)
                 };
 
                 let response = exchange().ok();
-                let _ = tx.try_send((response, (input, output), final_url));
+                let _ = tx.try_send((response, (input, output), authority));
             })?;
         Ok(renderer)
     }
@@ -240,8 +246,15 @@ impl Renderer {
             return State::Unchanged;
         }
         match self.result.try_recv() {
-            Ok((Some(article), input, final_url)) => {
-                self.address = final_url;
+            Ok((Some(article), input, authority)) => {
+                if let Some(access) = &authority {
+                    let Ok(url) = access.base(current) else {
+                        self.stop();
+                        return State::Discarded;
+                    };
+                    self.address = Some(url.to_owned());
+                }
+                self.authority = authority;
                 self.pipes = Some(input);
                 self.ready = true;
                 article
