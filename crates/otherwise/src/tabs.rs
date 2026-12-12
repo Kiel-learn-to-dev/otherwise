@@ -62,8 +62,8 @@ impl Page {
 #[derive(Default)]
 pub struct Tab {
     pub page: Page,
-    identity: Identity,
     renderer: Option<Renderer>,
+    identity: Identity,
     pub article: Option<State>,
     pub frame: Option<engine::paint::List>,
     past: Vec<(Page, f32)>,

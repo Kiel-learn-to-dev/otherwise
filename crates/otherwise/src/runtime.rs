@@ -14,6 +14,7 @@ impl Runtime {
         allow: bool,
         id: Identity,
         replies: std::sync::mpsc::Receiver<Vec<u8>>,
+        storage: std::sync::mpsc::Receiver<Vec<u8>>,
     ) -> Result<Self, Error> {
         if !allow {
             return Ok(Self::Static(document));
@@ -80,6 +81,29 @@ impl Runtime {
                 .map(String::from)
         })
         .map_err(|_| Error::Size)?;
+        let calls = std::cell::Cell::new(0u32);
+        realm
+            .storage(move |scope, action, key, value| {
+                let n = calls.get().checked_add(1).ok_or(())?;
+                if n > 4096 {
+                    return Err(());
+                }
+                let data = ipc::storage_packet(scope, action, key, value).map_err(|_| ())?;
+                calls.set(n);
+                ipc::send_numbered(&mut io::stdout().lock(), id, Kind::StorageRequest, n, &data)
+                    .map_err(|_| ())?;
+                let reply = storage
+                    .recv_timeout(std::time::Duration::from_secs(3))
+                    .map_err(|_| ())?;
+                match ipc::numbered(&reply, n).map_err(|_| ())? {
+                    [0] => Ok(None),
+                    [1, bytes @ ..] => {
+                        Ok(Some(std::str::from_utf8(bytes).map_err(|_| ())?.to_owned()))
+                    }
+                    _ => Err(()),
+                }
+            })
+            .map_err(|_| Error::Permission)?;
         realm.attach(document).map_err(|_| Error::Size)?;
         scripts.sort_by_key(|(module, _)| *module);
         for (module, source) in scripts {
@@ -114,17 +138,25 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
     doc.set_cosmetics(cosmetics);
     let (tx, rx) = ipc::queue();
     let (responses, replies) = ipc::queue();
+    let (storage_tx, storage_rx) = ipc::queue();
     std::thread::Builder::new()
         .name("renderer-input".into())
         .spawn(move || {
             let mut input = io::stdin().lock();
-            while let Ok((kind, bytes)) =
-                ipc::receive_allowed(&mut input, id, &[Kind::Viewport, Kind::ModuleSource])
-            {
+            while let Ok((kind, bytes)) = ipc::receive_allowed(
+                &mut input,
+                id,
+                &[Kind::Viewport, Kind::ModuleSource, Kind::StorageReply],
+            ) {
                 match kind {
                     Kind::Viewport => {
                         let Ok(raw) = bytes.try_into() else { break };
                         if tx.try_send(f32::from_le_bytes(raw)).is_err() {
+                            break;
+                        }
+                    }
+                    Kind::StorageReply => {
+                        if storage_tx.try_send(bytes).is_err() {
                             break;
                         }
                     }
@@ -137,7 +169,7 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
                 }
             }
         })?;
-    let mut runtime = Runtime::start(doc, allow, id, replies)?;
+    let mut runtime = Runtime::start(doc, allow, id, replies, storage_rx)?;
     send(&mut io::stdout().lock(), id, Kind::ModuleRequest, &[])?;
     let mut article = runtime.read(Document::article)?;
     if article.heading.is_empty() {
@@ -154,8 +186,7 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
         payload.extend((field.len() as u32).to_le_bytes());
         payload.extend(field.as_bytes());
     }
-    let mut output = io::stdout().lock();
-    send(&mut output, id, Kind::Article, &payload)?;
+    send(&mut io::stdout().lock(), id, Kind::Article, &payload)?;
     let mut runs = 0;
     loop {
         let width = if let Some(at) = runtime.deadline() {
@@ -183,7 +214,7 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
             .ok_or(Error::Size)?;
         let mut bytes = vec![u8::from(runtime.deadline().is_some())];
         bytes.extend(crate::frame::encode(&list));
-        send(&mut output, id, Kind::Frame, &bytes)?;
+        send(&mut io::stdout().lock(), id, Kind::Frame, &bytes)?;
     }
     Ok(())
 }

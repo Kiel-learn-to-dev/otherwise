@@ -95,7 +95,7 @@ fn scripted(policy: &'static str, script: &str) -> Tab {
 fn promises_and_timer_repaint_without_resize() {
     let mut tab = scripted(
         "",
-        "const n=document.getElementById('msg'); Promise.resolve().then(()=>n.textContent='xong');setTimeout(()=>n.textContent='hẹn giờ',400)",
+        "const n=document.getElementById('msg'); Promise.resolve().then(()=>n.textContent='xong');setTimeout(()=>{sessionStorage.setItem('timer','hẹn giờ');n.textContent=sessionStorage.getItem('timer')},400)",
     );
     assert_eq!(otherwise::content(&tab).1, "xong");
     let start = Instant::now();
@@ -248,5 +248,43 @@ fn filter_reload() {
         assert!(commands.iter().any(|c| c.text == "news"));
         assert_eq!(commands.iter().any(|c| c.text == "sponsor"), i == 1);
     }
+    server.join().unwrap();
+}
+
+#[test]
+fn storage_tabs_and_reload() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/storage", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        for script in [
+            "localStorage.setItem('k','shared');sessionStorage.setItem('k','tab');",
+            "document.querySelector('p').textContent=localStorage.getItem('k')+'/'+sessionStorage.getItem('k');",
+            "document.querySelector('p').textContent=localStorage.getItem('k')+'/'+sessionStorage.getItem('k');localStorage.clear();",
+            "document.querySelector('p').textContent=String(localStorage.length);",
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            for line in BufReader::new(&stream).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let body = format!("<p>start</p><script>{script}</script>");
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        }
+    });
+    let mut a = Tab::default();
+    a.navigate(&url);
+    load(&mut a);
+    assert_eq!(otherwise::content(&a).1, "start");
+    let mut b = Tab::default();
+    b.navigate(&url);
+    load(&mut b);
+    assert_eq!(otherwise::content(&b).1, "shared/null");
+    a.reload();
+    load(&mut a);
+    assert_eq!(otherwise::content(&a).1, "shared/tab");
+    b.reload();
+    load(&mut b);
+    assert_eq!(otherwise::content(&b).1, "0");
     server.join().unwrap();
 }

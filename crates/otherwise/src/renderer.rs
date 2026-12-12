@@ -2,7 +2,7 @@
 use crate::authority::Authority;
 use ipc::{Document, Error, Kind, receive, send};
 use std::{
-    io::{self, PipeReader, PipeWriter},
+    io::{self, PipeWriter},
     path::Path,
     sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
@@ -79,7 +79,39 @@ fn decode(mut bytes: &[u8]) -> Option<State> {
     Some(State::Ready(title, body, links))
 }
 
-type Pipes = (PipeWriter, PipeReader);
+type Pipes = (
+    std::sync::Arc<std::sync::Mutex<PipeWriter>>,
+    Receiver<Vec<u8>>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+);
+
+fn storage_reply(
+    access: Option<&Authority>,
+    doc: Document,
+    sequence: &mut u32,
+    bytes: &[u8],
+) -> Result<Vec<u8>, Error> {
+    if *sequence >= 4096 {
+        return Err(Error::Size);
+    }
+    *sequence += 1;
+    let (scope, action, key, value) = ipc::storage_fields(ipc::numbered(bytes, *sequence)?)?;
+    let mut store = crate::storage::STORE
+        .lock()
+        .map_err(|_| Error::Permission)?;
+    let origin = access.ok_or(Error::Permission)?.origin(doc)?;
+    match store.apply(origin, doc.tab, scope, action, key, value) {
+        Ok(None) => Ok(vec![0]),
+        Ok(Some(s)) => {
+            let mut data = vec![1];
+            data.extend(s.as_bytes());
+            Ok(data)
+        }
+        Err(Error::Size) => Ok(vec![2]),
+        Err(err) => Err(err),
+    }
+}
+
 type LayoutResult = (Pipes, Option<(engine::paint::List, bool)>);
 pub struct Renderer {
     layout: Option<Receiver<LayoutResult>>,
@@ -87,9 +119,9 @@ pub struct Renderer {
     child: winsandbox::Process,
     doc: Document,
     deadline: Instant,
-    result: Receiver<(Option<State>, Pipes, Option<Authority>)>,
+    result: Receiver<(Option<State>, Pipes, Option<String>)>,
     pub address: Option<String>,
-    authority: Option<Authority>,
+
     active: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ready: bool,
     pub timers: bool,
@@ -108,7 +140,7 @@ impl Renderer {
             pipes: None,
             active: active.clone(),
             address: None,
-            authority: None,
+
             doc,
             deadline: Instant::now() + Duration::from_secs(if address.is_some() { 32 } else { 5 }),
             result,
@@ -130,10 +162,12 @@ impl Renderer {
             .name("document-ipc".into())
             .spawn(move || {
                 let mut authority = None;
+                let mut sequence = 0;
+                let mut allow = false;
                 let mut exchange = || -> Result<State, Error> {
                     send(&mut input, doc, Kind::Hello, &[])?;
                     receive(&mut output, doc, Kind::Ready)?;
-                    let mut allow = false;
+
                     let mut cosmetics = String::new();
 
                     let html = if let Some(url) = address.as_deref() {
@@ -157,7 +191,28 @@ impl Renderer {
                     send(&mut input, doc, Kind::Cosmetics, cosmetics.as_bytes())?;
                     send(&mut input, doc, Kind::Parse, html.as_bytes())?;
                     for i in 0..=16 {
-                        let request = receive(&mut output, doc, Kind::ModuleRequest)?;
+                        let request = loop {
+                            let (kind, bytes) = ipc::receive_allowed(
+                                &mut output,
+                                doc,
+                                &[Kind::ModuleRequest, Kind::StorageRequest],
+                            )?;
+                            if kind == Kind::ModuleRequest {
+                                break bytes;
+                            }
+                            if !allow {
+                                return Err(Error::Permission);
+                            }
+                            let reply =
+                                storage_reply(authority.as_ref(), doc, &mut sequence, &bytes)?;
+                            ipc::send_numbered(
+                                &mut input,
+                                doc,
+                                Kind::StorageReply,
+                                sequence,
+                                &reply,
+                            )?;
+                        };
                         if request.is_empty() {
                             return decode(&receive(&mut output, doc, Kind::Article)?)
                                 .ok_or(Error::Size);
@@ -189,7 +244,53 @@ impl Renderer {
                 };
 
                 let response = exchange().ok();
-                let _ = tx.try_send((response, (input, output), authority));
+                let (frames, rx) = ipc::queue();
+                let pending = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let writer = std::sync::Arc::new(std::sync::Mutex::new(input));
+                let ready = matches!(response, Some(State::Ready(..)));
+                let address = authority
+                    .as_ref()
+                    .and_then(|a| a.base(doc).ok())
+                    .map(str::to_owned);
+                if tx
+                    .try_send((response, (writer.clone(), rx, pending.clone()), address))
+                    .is_err()
+                    || !ready
+                {
+                    return;
+                }
+                while let Ok((kind, bytes)) =
+                    ipc::receive_allowed(&mut output, doc, &[Kind::Frame, Kind::StorageRequest])
+                {
+                    if kind == Kind::Frame {
+                        if !pending.swap(false, std::sync::atomic::Ordering::AcqRel)
+                            || frames.try_send(bytes).is_err()
+                        {
+                            break;
+                        }
+                    } else {
+                        if !allow {
+                            break;
+                        }
+                        let Ok(reply) =
+                            storage_reply(authority.as_ref(), doc, &mut sequence, &bytes)
+                        else {
+                            break;
+                        };
+                        let Ok(mut input) = writer.lock() else { break };
+                        if ipc::send_numbered(
+                            &mut *input,
+                            doc,
+                            Kind::StorageReply,
+                            sequence,
+                            &reply,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
             })?;
         Ok(renderer)
     }
@@ -209,7 +310,7 @@ impl Renderer {
                 _ => return Err(io::ErrorKind::BrokenPipe.into()),
             }
         }
-        let Some((mut input, mut output)) = self.pipes.take() else {
+        let Some((input, output, pending)) = self.pipes.take() else {
             return Ok(None);
         };
         let doc = self.doc;
@@ -217,9 +318,14 @@ impl Renderer {
         std::thread::Builder::new()
             .name("layout-ipc".into())
             .spawn(move || {
-                let frame = send(&mut input, doc, Kind::Viewport, &width.to_le_bytes())
-                    .and_then(|_| receive(&mut output, doc, Kind::Frame))
+                let frame = input
+                    .lock()
                     .ok()
+                    .and_then(|mut writer| {
+                        pending.store(true, std::sync::atomic::Ordering::Release);
+                        send(&mut *writer, doc, Kind::Viewport, &width.to_le_bytes()).ok()
+                    })
+                    .and_then(|_| output.recv_timeout(Duration::from_secs(5)).ok())
                     .and_then(|bytes| {
                         let (&flag, body) = bytes.split_first()?;
                         if flag > 1 {
@@ -227,7 +333,7 @@ impl Renderer {
                         }
                         Some((crate::frame::decode(body, width)?, flag == 1))
                     });
-                let _ = tx.try_send(((input, output), frame));
+                let _ = tx.try_send(((input, output, pending), frame));
             })?;
         self.deadline = Instant::now() + Duration::from_secs(5);
         self.layout = Some(rx);
@@ -253,15 +359,8 @@ impl Renderer {
             return State::Unchanged;
         }
         match self.result.try_recv() {
-            Ok((Some(article), input, authority)) => {
-                if let Some(access) = &authority {
-                    let Ok(url) = access.base(current) else {
-                        self.stop();
-                        return State::Discarded;
-                    };
-                    self.address = Some(url.to_owned());
-                }
-                self.authority = authority;
+            Ok((Some(article), input, address)) => {
+                self.address = address;
                 self.pipes = Some(input);
                 self.ready = true;
                 article
