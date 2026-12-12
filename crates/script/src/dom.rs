@@ -1,0 +1,192 @@
+use crate::Realm;
+use boa_engine::{
+    Context, JsError, JsNativeError, JsResult, JsString, JsValue, NativeFunction, js_string,
+};
+use engine::dom::{Document, Handle, Kind};
+use std::{
+    cell::{Ref, RefCell},
+    collections::HashMap,
+};
+
+struct Bridge {
+    doc: Document,
+    handles: Vec<Handle>,
+    ids: HashMap<Handle, u32>,
+    bytes_left: usize,
+    version: u64,
+}
+fn invalid() -> JsError {
+    JsNativeError::typ()
+        .with_message("Invalid DOM operation")
+        .into()
+}
+impl Bridge {
+    fn register(&mut self, h: Handle) -> JsResult<u32> {
+        if let Some(&i) = self.ids.get(&h) {
+            return Ok(i);
+        }
+        if self.handles.len() >= 16384 {
+            return Err(invalid());
+        }
+        let id = self.handles.len() as u32;
+        self.ids.insert(h, id);
+        self.handles.push(h);
+        Ok(id)
+    }
+    fn handle(&self, n: usize) -> JsResult<Handle> {
+        let h = *self.handles.get(n).ok_or_else(invalid)?;
+        self.doc.kind(h).ok_or_else(invalid)?;
+        Ok(h)
+    }
+}
+
+impl Realm {
+    pub fn attach(&mut self, doc: Document) -> JsResult<()> {
+        if self.cx.has_data::<RefCell<Bridge>>() {
+            return Err(invalid());
+        }
+        let root = doc.root();
+        let mut bridge = Bridge {
+            doc,
+            handles: vec![],
+            ids: HashMap::new(),
+            bytes_left: 1 << 20,
+            version: 0,
+        };
+        bridge.register(root)?;
+        self.cx.insert_data(RefCell::new(bridge));
+        self.cx.register_global_builtin_callable(
+            js_string!("__dom"),
+            4,
+            NativeFunction::from_fn_ptr(call),
+        )?;
+        self.eval(include_str!("dom.js"))?;
+        Ok(())
+    }
+    pub fn document(&self) -> Option<Ref<'_, Document>> {
+        let bridge = self.cx.get_data::<RefCell<Bridge>>()?;
+        Some(Ref::map(bridge.borrow(), |b| &b.doc))
+    }
+    pub fn revision(&self) -> u64 {
+        self.cx
+            .get_data::<RefCell<Bridge>>()
+            .map_or(0, |b| b.borrow().version)
+    }
+}
+fn call(_: &JsValue, args: &[JsValue], cx: &mut Context) -> JsResult<JsValue> {
+    let string = |i: usize| {
+        args.get(i)
+            .and_then(JsValue::as_string)
+            .filter(|s| s.len() <= 65536)
+            .map(|s| s.to_std_string_lossy())
+            .ok_or_else(invalid)
+    };
+    let id = |i: usize| {
+        args.get(i)
+            .and_then(JsValue::as_number)
+            .filter(|n| n.fract() == 0. && *n >= 0.)
+            .map(|n| n as usize)
+            .ok_or_else(invalid)
+    };
+    let op = string(0)?;
+    let mut b = cx
+        .get_data::<RefCell<Bridge>>()
+        .ok_or_else(invalid)?
+        .try_borrow_mut()
+        .map_err(|_| invalid())?;
+    let h = b.handle(id(1)?)?;
+    let js = |s: &str| JsValue::from(JsString::from(s));
+    match op.as_str() {
+        "children" => {
+            let kids: Vec<_> = b.doc.children(h).collect();
+            let mut result = Vec::with_capacity(kids.len());
+            for kid in kids {
+                result.push(b.register(kid)?.to_string());
+            }
+            return Ok(js(&result.join(",")));
+        }
+        "tag" => return Ok(b.doc.name(h).map_or_else(JsValue::null, |q| js(&q.local))),
+        "attr" => return Ok(b.doc.attr(h, &string(2)?).map_or_else(JsValue::null, js)),
+        "type" => {
+            return Ok(match b.doc.kind(h) {
+                Some(Kind::Element) => 1,
+                Some(Kind::Text) => 3,
+                Some(Kind::Document) => 9,
+                _ => 8,
+            }
+            .into());
+        }
+        "text" => return Ok(js(b.doc.text(h).unwrap_or(""))),
+        _ => {}
+    }
+    b.version = b.version.checked_add(1).ok_or_else(invalid)?;
+    match op.as_str() {
+        "append" => {
+            let child = b.handle(id(2)?)?;
+            if !b.doc.append(h, child) {
+                return Err(invalid());
+            }
+        }
+        "detach" => {
+            if !b.doc.detach(h) {
+                return Err(invalid());
+            }
+        }
+        "setAttr" => {
+            let (key, value) = (string(2)?, string(3)?);
+            b.bytes_left = b
+                .bytes_left
+                .checked_sub(key.len() + value.len())
+                .ok_or_else(invalid)?;
+            if !b.doc.set_attr(h, &key, &value) {
+                return Err(invalid());
+            }
+        }
+        "setText" | "element" | "newText" => {
+            let s = string(2)?;
+            b.bytes_left = b.bytes_left.checked_sub(s.len() + 16).ok_or_else(invalid)?;
+            if op == "setText" {
+                if !b.doc.set_text(h, &s) {
+                    return Err(invalid());
+                }
+            } else {
+                if b.handles.len() >= 16384 {
+                    return Err(invalid());
+                }
+                let new = if op == "element" {
+                    if s.is_empty() || s.len() > 256 {
+                        return Err(invalid());
+                    }
+                    b.doc.create_element(&s)
+                } else {
+                    b.doc.create_text(&s)
+                };
+                return Ok(b.register(new)?.into());
+            }
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(JsValue::undefined())
+}
+#[cfg(test)]
+mod tests {
+    use crate::Realm;
+    #[test]
+    fn same_object_and_detach() {
+        let mut r = Realm::new().unwrap();
+        r.attach(engine::parse("<h1>Gió</h1><p id='p'>cũ</p>").unwrap())
+            .unwrap();
+        let ok=r.eval("const p=document.getElementById('p'); const same=p===document.querySelector('#p'); p.remove();const gone=!document.getElementById('p');p.textContent='Hà Nội';p.setAttribute('class','note');document.body.appendChild(p);same && gone && document.getElementById('p')===p && p.getAttribute('class')==='note'").unwrap();
+        assert_eq!(ok.as_boolean(), Some(true));
+        assert_eq!(r.document().unwrap().article().paragraphs, ["Hà Nội"]);
+    }
+    #[test]
+    fn creation_and_cycle() {
+        let mut r = Realm::new().unwrap();
+        r.attach(engine::parse("<body></body>").unwrap()).unwrap();
+        r.eval("const a=document.createElement('p');a.appendChild(document.createTextNode('Sông'));document.body.appendChild(a)").unwrap();
+        assert!(r.eval("a.appendChild(document.body)").is_err());
+        assert_eq!(r.document().unwrap().article().paragraphs, ["Sông"]);
+        assert!(r.attach(engine::parse("<p>other").unwrap()).is_err());
+    }
+}

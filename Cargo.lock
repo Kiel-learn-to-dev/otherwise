@@ -3359,6 +3359,7 @@ name = "otherwise-script"
 version = "0.1.0"
 dependencies = [
  "boa_engine",
+ "engine",
 ]
 
 [[package]]
