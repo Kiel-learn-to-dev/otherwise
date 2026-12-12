@@ -3004,6 +3004,7 @@ version = "0.1.0"
 dependencies = [
  "engine",
  "ipc",
+ "otherwise-net",
  "slint",
  "winsandbox",
 ]

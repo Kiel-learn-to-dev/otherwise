@@ -16,23 +16,26 @@ impl Default for Identity {
     }
 }
 pub const SAMPLE: &str = "otherwise:river";
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Default)]
+#[derive(Clone, Debug, Eq, PartialEq, Default)]
 pub enum Page {
     #[default]
     Blank,
     River,
     Blocked,
+    Local(String),
 }
 impl Page {
-    pub fn address(self) -> &'static str {
+    pub fn address(&self) -> &str {
         match self {
+            Self::Local(url) => url,
             Self::Blank => "",
             Self::River => SAMPLE,
             Self::Blocked => "otherwise:offline",
         }
     }
-    pub fn title(self) -> &'static str {
+    pub fn title(&self) -> &'static str {
         match self {
+            Self::Local(_) => "Trang cục bộ",
             Self::Blank => "Tab mới",
             Self::River => "Bến đò buổi sớm",
             Self::Blocked => "Ngoại tuyến",
@@ -42,7 +45,9 @@ impl Page {
         match input.trim() {
             "" | "about:blank" => Self::Blank,
             SAMPLE => Self::River,
-            _ => Self::Blocked,
+            url => otherwise_net::local_address(url)
+                .map(Self::Local)
+                .unwrap_or(Self::Blocked),
         }
     }
 }
@@ -53,8 +58,8 @@ pub struct Tab {
     identity: Identity,
     renderer: Option<Renderer>,
     pub article: Option<State>,
-    past: Vec<Page>,
-    future: Vec<Page>,
+    past: Vec<(Page, f32)>,
+    future: Vec<(Page, f32)>,
     pub draft: String,
     pub scroll: f32,
 }
@@ -63,14 +68,19 @@ impl Tab {
         self.identity.0
     }
     pub fn ensure_renderer(&mut self, exe: &std::path::Path) {
-        if self.page != Page::River || self.article.is_some() {
+        if !matches!(self.page, Page::River | Page::Local(_)) || self.article.is_some() {
             return;
         }
-        match Renderer::launch(exe, self.document()) {
+        let address = match &self.page {
+            Page::Local(url) => Some(url.clone()),
+            _ => None,
+        };
+        match Renderer::open(exe, self.document(), address) {
             Ok(worker) => {
                 self.renderer = Some(worker);
                 self.article = Some(State::Loading);
             }
+            Err(_) if self.page != Page::River => self.article = Some(State::Failed),
             Err(error) => {
                 // Only this embedded fixture may be parsed in the coordinator.
                 let (title, body) = crate::article(crate::RIVER);
@@ -99,9 +109,38 @@ impl Tab {
                 self.renderer = None;
                 self.article = Some(State::Failed);
             }
-            state => self.article = Some(state),
+            State::Network(err) => {
+                self.renderer = None;
+                self.article = Some(State::Network(err));
+            }
+            state => {
+                if let Some(url) = worker.address.take() {
+                    if self.draft == self.page.address() {
+                        self.draft = url.clone();
+                    }
+                    self.page = Page::Local(url);
+                }
+                self.article = Some(state);
+            }
         }
         true
+    }
+    pub fn reload(&mut self) {
+        self.load(self.page.clone());
+    }
+    pub fn links(&self) -> Vec<String> {
+        match (&self.page, &self.article) {
+            (Page::Local(base), Some(State::Ready(_, _, links))) => links
+                .iter()
+                .filter_map(|href| otherwise_net::resolve_link(base, href))
+                .collect(),
+            _ => vec![],
+        }
+    }
+    pub fn follow(&mut self, index: usize) {
+        if let Some(url) = self.links().get(index) {
+            self.navigate(url);
+        }
     }
     pub fn submit(&mut self) {
         let draft = std::mem::take(&mut self.draft);
@@ -119,7 +158,7 @@ impl Tab {
     pub fn navigate(&mut self, input: &str) {
         let next = Page::resolve(input);
         if next != self.page {
-            self.past.push(self.page);
+            self.past.push((self.page.clone(), self.scroll));
             if self.past.len() > 128 {
                 self.past.remove(0);
             }
@@ -132,7 +171,7 @@ impl Tab {
         self.article = None;
         self.identity.0.id = next_id();
         self.identity.0.generation += 1;
-        self.page = page;
+        self.page = page.clone();
         self.draft = page.address().into();
         self.scroll = 0.;
     }
@@ -142,9 +181,10 @@ impl Tab {
         } else {
             (&mut self.past, &mut self.future)
         };
-        if let Some(page) = src.pop() {
-            dest.push(self.page);
+        if let Some((page, scroll)) = src.pop() {
+            dest.push((self.page.clone(), self.scroll));
             self.load(page);
+            self.scroll = scroll;
         }
     }
 }

@@ -176,7 +176,7 @@ fn main() -> Result<(), slint::PlatformError> {
             "sample" => tab.navigate(otherwise::tabs::SAMPLE),
             "back" => tab.step(false),
             "forward" => tab.step(true),
-            "reload" => tab.navigate(tab.page.address()),
+            "reload" => tab.reload(),
             "new" => tabs.add(),
             "cycle" => tabs.cycle(),
             "close" => {

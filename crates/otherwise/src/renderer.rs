@@ -14,6 +14,7 @@ pub enum State {
     Ready(String, String, Vec<String>),
     LocalOnly(String, String),
     Failed,
+    Network(otherwise_net::Error),
     Discarded,
 }
 
@@ -81,17 +82,25 @@ pub struct Renderer {
     child: winsandbox::Process,
     doc: Document,
     deadline: Instant,
-    result: Receiver<(Option<State>, std::io::PipeWriter)>,
+    result: Receiver<(Option<State>, std::io::PipeWriter, Option<String>)>,
+    pub address: Option<String>,
+    active: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ready: bool,
 }
 impl Renderer {
     pub fn launch(exe: &Path, doc: Document) -> io::Result<Self> {
+        Self::open(exe, doc, None)
+    }
+    pub fn open(exe: &Path, doc: Document, address: Option<String>) -> io::Result<Self> {
         let args = format!("--renderer {} {} {}", doc.tab, doc.id, doc.generation);
         let child = winsandbox::launch(exe, &args)?;
         let (tx, result) = ipc::queue();
+        let active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut renderer = Self {
+            active: active.clone(),
+            address: None,
             doc,
-            deadline: Instant::now() + Duration::from_secs(5),
+            deadline: Instant::now() + Duration::from_secs(if address.is_some() { 32 } else { 5 }),
             result,
             ready: false,
             child,
@@ -109,15 +118,32 @@ impl Renderer {
         std::thread::Builder::new()
             .name("document-ipc".into())
             .spawn(move || {
-                let mut exchange = || -> Result<Vec<u8>, Error> {
+                let mut final_url = None;
+                let mut exchange = || -> Result<State, Error> {
                     send(&mut input, doc, Kind::Hello, &[])?;
                     receive(&mut output, doc, Kind::Ready)?;
-                    send(&mut input, doc, Kind::Parse, super::RIVER.as_bytes())?;
-                    receive(&mut output, doc, Kind::Article)
+                    let html = if let Some(url) = address.as_deref() {
+                        static BROKER: std::sync::OnceLock<otherwise_net::Broker> =
+                            std::sync::OnceLock::new();
+                        let broker = BROKER.get_or_init(otherwise_net::Broker::new);
+                        match broker
+                            .get_while(url, || active.load(std::sync::atomic::Ordering::Acquire))
+                        {
+                            Ok(page) => {
+                                final_url = Some(page.address);
+                                page.html
+                            }
+                            Err(err) => return Ok(State::Network(err)),
+                        }
+                    } else {
+                        super::RIVER.to_owned()
+                    };
+                    send(&mut input, doc, Kind::Parse, html.as_bytes())?;
+                    decode(&receive(&mut output, doc, Kind::Article)?).ok_or(Error::Size)
                 };
 
-                let response = exchange().ok().and_then(|bytes| decode(&bytes));
-                let _ = tx.try_send((response, input));
+                let response = exchange().ok();
+                let _ = tx.try_send((response, input, final_url));
             })?;
         Ok(renderer)
     }
@@ -125,6 +151,8 @@ impl Renderer {
         !matches!(self.child.wait(Duration::ZERO), Ok(None))
     }
     pub fn stop(&mut self) {
+        self.active
+            .store(false, std::sync::atomic::Ordering::Release);
         self.child.stop();
     }
     pub fn poll(&mut self, current: Document) -> State {
@@ -139,7 +167,8 @@ impl Renderer {
             return State::Unchanged;
         }
         match self.result.try_recv() {
-            Ok((Some(article), input)) => {
+            Ok((Some(article), input, final_url)) => {
+                self.address = final_url;
                 self.child.stdin = Some(input);
                 self.ready = true;
                 article

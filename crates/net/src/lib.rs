@@ -29,7 +29,8 @@ impl Default for Broker {
 }
 
 fn check(url: &Url) -> Result<(), Error> {
-    if !matches!(url.scheme(), "http" | "https")
+    if url.as_str().len() > 4096
+        || !matches!(url.scheme(), "http" | "https")
         || !matches!(url.host(),Some(Host::Ipv4(ip)) if ip==std::net::Ipv4Addr::LOCALHOST)
         || !url.username().is_empty()
         || url.password().is_some()
@@ -69,8 +70,14 @@ impl Broker {
         Self(config.into())
     }
     pub fn get(&self, address: &str) -> Result<Page, Error> {
+        self.get_while(address, || true)
+    }
+    pub fn get_while(&self, address: &str, active: impl Fn() -> bool) -> Result<Page, Error> {
         let mut url = Url::parse(address).map_err(|_| Error::Denied)?;
         for _ in 0..=5 {
+            if !active() {
+                return Err(Error::Denied);
+            }
             check(&url)?;
             url.set_fragment(None);
             let mut response = self.0.get(url.as_str()).call().map_err(|err| match err {
@@ -116,3 +123,18 @@ impl Broker {
 
 #[cfg(test)]
 mod tls;
+
+pub fn local_address(input: &str) -> Option<String> {
+    let url = Url::parse(input).ok()?;
+    check(&url).ok()?;
+    Some(url.into())
+}
+pub fn resolve_link(base: &str, href: &str) -> Option<String> {
+    let base = Url::parse(base).ok()?;
+    let target = base.join(href).ok()?;
+    if base.origin() != target.origin() {
+        return None;
+    }
+    check(&target).ok()?;
+    Some(target.into())
+}

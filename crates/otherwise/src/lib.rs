@@ -54,8 +54,15 @@ fn article(source: &str) -> (String, String) {
 pub fn content(tab: &tabs::Tab) -> (&str, &str) {
     use renderer::State;
     match tab.page {
-        tabs::Page::River => match &tab.article {
+        tabs::Page::River | tabs::Page::Local(_) => match &tab.article {
             Some(State::Ready(title, body, _) | State::LocalOnly(title, body)) => (title, body),
+            Some(State::Network(otherwise_net::Error::Tls)) => {
+                ("Không xác minh được TLS", "Kiểm tra chứng chỉ của máy chủ.")
+            }
+            Some(State::Network(_)) => (
+                "Không tải được trang",
+                "Kiểm tra máy chủ thử cục bộ rồi thử lại.",
+            ),
             Some(State::Failed) => ("Không thể hiển thị bài", "Tiến trình đọc bài đã dừng."),
             _ => ("Đang mở bài…", ""),
         },
