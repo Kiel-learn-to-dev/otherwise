@@ -110,3 +110,8 @@ Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Ch
 ### M-G · Đóng gói và nghiệm thu cuối (SPEC §5.3)
 
 - [x] **G1** Pipeline đóng gói phát hành, `THIRD_PARTY_NOTICES.txt`, checksum, tài liệu nâng cấp/cập nhật bảo mật và bảng nghiệm thu cuối. scripts/package.ps1, docs/decisions/011-packaging-and-updates.md, checkpoint-final.md · M · dep F2
+
+### M-H · Hoàn thiện UI-01, NAV-01, WEB-01 và kiểm tra log SEC-01
+
+- [x] **H1** Hàm che giấu bí mật URL/log (`redact_url`), kiểm tra log SEC-01 và bộ phân giải tìm kiếm tiếng Việt (`search_url`, `resolve_address_bar`). crates/net · S · dep G1
+- [x] **H2** Thanh điều khiển cửa sổ một thanh + nút Dừng/Tải lại + phím F11 + chữ bài đọc chọn/sao chép được. otherwise/main.rs, tabs.rs · M · dep H1

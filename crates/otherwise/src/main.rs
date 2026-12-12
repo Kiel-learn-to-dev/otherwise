@@ -23,6 +23,7 @@ slint::slint! {
     in property <bool> exempt;
     in property <bool> can-back;
     in property <bool> can-forward;
+    in property <bool> loading;
     in-out property <string> address;
 
     in property <[string]> links;
@@ -46,6 +47,7 @@ slint::slint! {
             if e.modifiers.control && e.text == "w" { root.action("close"); return accept; }
             if e.modifiers.control && e.text == Key.Tab { root.action("cycle"); return accept; }
             if e.text == Key.F5 { root.action("reload"); return accept; }
+            if e.text == Key.F11 { root.action("fullscreen"); return accept; }
             return reject;
         }
     VerticalLayout {
@@ -57,7 +59,11 @@ slint::slint! {
                 spacing: 6px;
                 Tool { text: "←"; accessible-label: "Quay lại"; enabled: root.can-back; clicked => {root.action("back");} }
                 Tool { text: "→"; accessible-label: "Tiến"; enabled: root.can-forward; clicked => {root.action("forward");} }
-                Button { text: "Tải lại"; accessible-label: "Tải lại"; clicked => {root.action("reload");} }
+                Button {
+                    text: root.loading ? "Dừng" : "Tải lại";
+                    accessible-label: root.loading ? "Dừng" : "Tải lại";
+                    clicked => { root.action(root.loading ? "stop" : "reload"); }
+                }
                 Rectangle {
                     horizontal-stretch: 1;
                     background: Palette.background;
@@ -78,6 +84,9 @@ slint::slint! {
                     }
                 }
                 Button { text: "Menu"; accessible-label: "Menu"; clicked => { menu.show(); } }
+                Tool { text: "—"; accessible-label: "Thu nhỏ"; clicked => { root.action("minimize"); } }
+                Tool { text: "□"; accessible-label: "Phóng to"; clicked => { root.action("maximize"); } }
+                Tool { text: "×"; accessible-label: "Đóng cửa sổ"; clicked => { root.action("close-window"); } }
             }
         }
         if root.titles.length > 1 : HorizontalLayout {
@@ -134,8 +143,21 @@ slint::slint! {
                 padding-top: 46px;
                 padding-bottom: 60px;
                 spacing: 22px;
-                Text { text: root.heading; font-size: 32px; font-weight: 700; wrap: word-wrap; }
-                Text { text: root.body; font-size: 19px; wrap: word-wrap; }
+                TextInput {
+                    text: root.heading;
+                    read-only: true;
+                    accessible-label: "Tiêu đề bài";
+                    font-size: 32px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                TextInput {
+                    text: root.body;
+                    read-only: true;
+                    accessible-label: "Nội dung bài";
+                    font-size: 19px;
+                    wrap: word-wrap;
+                }
                 for target[i] in root.links: Button {
                     text: target;
                     accessible-label: target;
@@ -202,6 +224,7 @@ fn display(ui: &Browser, tab: &otherwise::tabs::Tab) {
         }
     }
     ui.set_canvas_height(tab.frame.as_ref().map_or(0., |f| f.height));
+    ui.set_loading(tab.loading());
     ui.set_failed(matches!(
         tab.article,
         Some(otherwise::renderer::State::Failed | otherwise::renderer::State::Network(_))
@@ -329,6 +352,23 @@ fn main() -> Result<(), slint::PlatformError> {
                 tab.reload();
             }
             "reload" => tab.reload(),
+            "stop" => tab.stop_loading(),
+            "fullscreen" => {
+                ui.window().set_fullscreen(!ui.window().is_fullscreen());
+                return;
+            }
+            "minimize" => {
+                ui.window().set_minimized(true);
+                return;
+            }
+            "maximize" => {
+                ui.window().set_maximized(!ui.window().is_maximized());
+                return;
+            }
+            "close-window" => {
+                let _ = ui.hide();
+                return;
+            }
             "new" => tabs.add(),
             "cycle" => tabs.cycle(),
             "close" => {

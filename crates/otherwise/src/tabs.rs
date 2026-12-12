@@ -83,6 +83,16 @@ impl Tab {
     pub fn media_active(&self) -> bool {
         self.renderer.as_ref().is_some_and(|r| r.media_active)
     }
+    pub fn loading(&self) -> bool {
+        matches!(self.article, Some(State::Loading))
+    }
+    pub fn stop_loading(&mut self) {
+        if self.loading() {
+            self.renderer = None;
+            self.identity.0.generation += 1;
+            self.article = Some(State::Failed);
+        }
+    }
     pub fn safety(&self, is_active: bool) -> crate::policy::TabSafety {
         let safety_known = matches!(self.page, Page::Blank | Page::Blocked)
             || matches!(self.article, Some(State::Ready(..) | State::LocalOnly(..)));
@@ -403,5 +413,18 @@ mod tests {
         assert!(!t.close(1));
         assert_eq!(t.active, 0);
         assert!(t.close(0));
+    }
+    #[test]
+    fn stop_loading_preserves_url_and_invalidates_generation() {
+        let mut t = Tab::default();
+        t.navigate("http://127.0.0.1:8080/news");
+        t.article = Some(State::Loading);
+        let gen_before = t.document().generation;
+        assert!(t.loading());
+        t.stop_loading();
+        assert!(!t.loading());
+        assert_eq!(t.draft, "http://127.0.0.1:8080/news");
+        assert!(t.document().generation > gen_before);
+        assert!(matches!(t.article, Some(State::Failed)));
     }
 }
