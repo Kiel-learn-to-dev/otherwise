@@ -1,3 +1,20 @@
+use crate::renderer::{Renderer, State};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+struct Identity(ipc::Document);
+impl Default for Identity {
+    fn default() -> Self {
+        Self(ipc::Document {
+            tab: next_id(),
+            id: next_id(),
+            generation: 0,
+        })
+    }
+}
 pub const SAMPLE: &str = "otherwise:river";
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Default)]
 pub enum Page {
@@ -33,12 +50,49 @@ impl Page {
 #[derive(Default)]
 pub struct Tab {
     pub page: Page,
+    identity: Identity,
+    renderer: Option<Renderer>,
+    pub article: Option<State>,
     past: Vec<Page>,
     future: Vec<Page>,
     pub draft: String,
     pub scroll: f32,
 }
 impl Tab {
+    pub fn document(&self) -> ipc::Document {
+        self.identity.0
+    }
+    pub fn ensure_renderer(&mut self, exe: &std::path::Path) {
+        if self.page != Page::River || self.article.is_some() {
+            return;
+        }
+        match Renderer::launch(exe, self.document()) {
+            Ok(worker) => {
+                self.renderer = Some(worker);
+                self.article = Some(State::Loading);
+            }
+            Err(_) => self.article = Some(State::Failed),
+        }
+    }
+    pub fn poll(&mut self) -> bool {
+        let current = self.document();
+        let Some(worker) = self.renderer.as_mut() else {
+            return false;
+        };
+        match worker.poll(current) {
+            State::Loading | State::Unchanged => return false,
+            State::Discarded => {
+                self.renderer = None;
+                return false;
+            }
+            State::Failed => {
+                self.renderer = None;
+                self.article = Some(State::Failed);
+            }
+            state => self.article = Some(state),
+        }
+        true
+    }
     pub fn submit(&mut self) {
         let draft = std::mem::take(&mut self.draft);
         self.navigate(&draft);
@@ -64,6 +118,10 @@ impl Tab {
         self.load(next);
     }
     fn load(&mut self, page: Page) {
+        self.renderer = None;
+        self.article = None;
+        self.identity.0.id = next_id();
+        self.identity.0.generation += 1;
         self.page = page;
         self.draft = page.address().into();
         self.scroll = 0.;

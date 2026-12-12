@@ -179,9 +179,9 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Bộ điều phối khởi chạy `otherwise.exe --renderer`, bắt tay qua IPC, gửi nội dung fixture, nhận `Article` về. Phản hồi trễ sau điều hướng bị bỏ. Renderer dừng bất ngờ chỉ làm lỗi tài liệu đó và có nút thử lại, không gửi lại biểu mẫu (SPEC §4, Lỗi).
 
 **Tiêu chí chấp nhận:**
-- [ ] Bài mẫu hiển thị y như T3 nhưng được parse trong tiến trình riêng.
-- [ ] Kill tiến trình renderer: tab hiện lỗi cục bộ, các tab khác không bị ảnh hưởng, thử lại thành công (test tích hợp).
-- [ ] Phản hồi mang thế hệ cũ bị bỏ (test); lặp mở/đóng tài liệu 100 lần không để lại tiến trình mồ côi.
+- [x] Bài mẫu hiển thị y như T3 nhưng được parse trong tiến trình riêng.
+- [x] Kill tiến trình renderer: tab hiện lỗi cục bộ, các tab khác không bị ảnh hưởng, thử lại thành công (test tích hợp).
+- [x] Phản hồi mang thế hệ cũ bị bỏ (test); lặp mở/đóng tài liệu 100 lần không để lại tiến trình mồ côi.
 
 **Phụ thuộc:** T7. **File:** `crates/otherwise/src/{lib.rs,renderer.rs,main.rs}`, `crates/otherwise/tests/`. **Phạm vi:** M.
 

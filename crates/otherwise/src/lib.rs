@@ -51,14 +51,16 @@ fn article(source: &str) -> (String, String) {
         ),
     }
 }
-pub fn content(page: tabs::Page) -> (String, String) {
-    match page {
-        tabs::Page::River => article(RIVER),
-        tabs::Page::Blank => Default::default(),
-        tabs::Page::Blocked => (
-            "Ngoại tuyến".into(),
-            "Mở Menu để đọc bài mẫu trên máy.".into(),
-        ),
+pub fn content(tab: &tabs::Tab) -> (&str, &str) {
+    use renderer::State;
+    match tab.page {
+        tabs::Page::River => match &tab.article {
+            Some(State::Ready(title, body)) => (title, body),
+            Some(State::Failed) => ("Không thể hiển thị bài", "Tiến trình đọc bài đã dừng."),
+            _ => ("Đang mở bài…", ""),
+        },
+        tabs::Page::Blank => ("", ""),
+        tabs::Page::Blocked => ("Ngoại tuyến", "Mở Menu để đọc bài mẫu trên máy."),
     }
 }
 
@@ -86,3 +88,20 @@ fn tab_strip_and_drafts() {
     assert!(!tabs.show_strip());
 }
 pub mod renderer;
+
+#[test]
+fn identity_survives_index_change_and_reload_invalidates_reply() {
+    let mut tabs = tabs::Tabs::new();
+    tabs.add();
+    tabs.current().navigate(tabs::SAMPLE);
+    let first = tabs.current().document();
+    tabs.close(0);
+    assert_eq!(tabs.current().document(), first);
+    tabs.current().navigate(tabs::SAMPLE);
+    let next = tabs.current().document();
+    assert_eq!(first.tab, next.tab);
+    assert_ne!(first.id, next.id);
+    assert!(next.generation > first.generation);
+    tabs.add();
+    assert_ne!(tabs.current().document().tab, first.tab);
+}

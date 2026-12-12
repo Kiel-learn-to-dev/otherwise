@@ -17,6 +17,7 @@ slint::slint! {
     in property <bool> can-forward;
     in-out property <string> address;
 
+    in property <bool> failed;
     in property <string> heading;
     in property <string> body;
     out property <float> offset: -reader.content-y / 1px;
@@ -79,6 +80,7 @@ slint::slint! {
                 clicked => {root.action(i + "");}
             }
         }
+        if root.failed : Button { text: "Thử lại"; accessible-label: "Thử lại"; clicked => { root.action("reload"); } }
         reader := ScrollView {
             content-width: self.visible-width;
             content-height: paper.preferred-height;
@@ -107,11 +109,18 @@ slint::slint! {
     }
  }
 }
-fn refresh(ui: &Browser, tabs: &mut Tabs) {
-    let tab = tabs.current();
-    let (heading, body) = otherwise::content(tab.page);
+fn display(ui: &Browser, tab: &otherwise::tabs::Tab) {
+    let (heading, body) = otherwise::content(tab);
+    ui.set_failed(matches!(
+        tab.article,
+        Some(otherwise::renderer::State::Failed)
+    ));
     ui.set_heading(heading.into());
     ui.set_body(body.into());
+}
+fn refresh(ui: &Browser, tabs: &mut Tabs) {
+    let tab = tabs.current();
+    display(ui, tab);
     ui.invoke_restore(tab.scroll);
     ui.set_can_back(tab.back_enabled());
     ui.set_can_forward(tab.forward_enabled());
@@ -135,7 +144,29 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut tabs = Tabs::new();
     refresh(&ui, &mut tabs);
     let weak = ui.as_weak();
+    let exe = std::env::current_exe().map_err(|e| slint::PlatformError::Other(e.to_string()))?;
+    let tabs = std::rc::Rc::new(std::cell::RefCell::new(tabs));
+    let monitor = slint::Timer::default();
+    let observed = tabs.clone();
+    let window = ui.as_weak();
+    monitor.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(100),
+        move || {
+            let mut tabs = observed.borrow_mut();
+            let active = tabs.active;
+            for (i, tab) in tabs.items.iter_mut().enumerate() {
+                if tab.poll()
+                    && i == active
+                    && let Some(ui) = window.upgrade()
+                {
+                    display(&ui, tab);
+                }
+            }
+        },
+    );
     ui.on_action(move |cmd| {
+        let mut tabs = tabs.borrow_mut();
         let Some(ui) = weak.upgrade() else { return };
         let tab = tabs.current();
         tab.draft = ui.get_address().to_string();
@@ -149,7 +180,8 @@ fn main() -> Result<(), slint::PlatformError> {
             "new" => tabs.add(),
             "cycle" => tabs.cycle(),
             "close" => {
-                if tabs.close(tabs.active) {
+                let active = tabs.active;
+                if tabs.close(active) {
                     let _ = ui.hide();
                     return;
                 }
@@ -160,6 +192,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
         }
+        tabs.current().ensure_renderer(&exe);
         refresh(&ui, &mut tabs);
         if cmd == "new" {
             ui.invoke_focus_address();

@@ -55,3 +55,23 @@ fn repeated_teardown() {
         assert!(r.exited());
     }
 }
+
+#[test]
+fn tab_failure_and_retry() {
+    use otherwise::tabs::{SAMPLE, Tab};
+    let mut tab = Tab::default();
+    tab.navigate(SAMPLE);
+    tab.ensure_renderer(std::path::Path::new("missing-renderer.exe"));
+    assert_eq!(tab.article, Some(State::Failed));
+    tab.navigate(SAMPLE);
+    tab.ensure_renderer(env!("CARGO_BIN_EXE_otherwise").as_ref());
+    let start = Instant::now();
+    while !tab.poll() {
+        assert!(start.elapsed() < Duration::from_secs(6));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(matches!(tab.article, Some(State::Ready(..))));
+    tab.navigate("about:blank");
+    assert!(tab.article.is_none());
+    assert!(!tab.poll());
+}
