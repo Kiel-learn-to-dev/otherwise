@@ -1,9 +1,55 @@
 use adblock::{Engine, request::Request};
 
-pub struct Filters(Engine);
+pub struct Filters(Engine, Vec<String>, Vec<String>);
+
+fn simple(s: &str) -> bool {
+    s.len() > 1
+        && s.len() <= 256
+        && s.starts_with(['.', '#'])
+        && s.as_bytes()[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(b))
+}
 impl Filters {
     pub fn parse(text: &str) -> Self {
-        Self(Engine::new_with_list_text(text))
+        let mut classes = vec![];
+        let mut ids = vec![];
+        for selector in text
+            .lines()
+            .filter_map(|l| l.strip_prefix("##"))
+            .filter(|s| simple(s))
+        {
+            let list = if selector.starts_with('.') {
+                &mut classes
+            } else {
+                &mut ids
+            };
+            list.push(selector[1..].to_owned());
+        }
+        Self(Engine::new_with_list_text(text), classes, ids)
+    }
+    pub fn cosmetics(&self, url: &str) -> String {
+        let rules = self.0.url_cosmetic_resources(url);
+        let mut selectors = rules.hide_selectors;
+        if !rules.generichide {
+            selectors.extend(
+                self.0
+                    .hidden_class_id_selectors(&self.1, &self.2, &rules.exceptions),
+            );
+        }
+        let mut selectors: Vec<_> = selectors.into_iter().filter(|s| simple(s)).collect();
+        selectors.sort_unstable();
+        let mut result = String::new();
+        for selector in selectors {
+            if result.len() + selector.len() + 1 > 262144 {
+                break;
+            }
+            if !result.is_empty() {
+                result.push('\n')
+            }
+            result.push_str(&selector);
+        }
+        result
     }
     pub fn blocks(&self, url: &str, source: &str, kind: &str) -> bool {
         Request::new(url, source, kind, "GET")

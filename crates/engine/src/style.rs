@@ -366,6 +366,9 @@ pub(crate) fn cascade(d: &Document) -> Option<Cascade> {
         } else if !matches!(d.kind(h), Some(Kind::Text | Kind::Document)) {
             style.display = Display::None;
         }
+        if scopes[&h] == d.root() && d.hidden(h) {
+            style.display = Display::None;
+        }
         styles.insert(h, style);
     }
     result.styles = styles;

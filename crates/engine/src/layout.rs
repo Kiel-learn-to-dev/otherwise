@@ -232,3 +232,16 @@ fn slot_distribution_and_scopes() {
     assert!(!boxes.iter().any(|b| b.text == "light"));
     assert_eq!(d.parent(light), Some(h));
 }
+
+#[test]
+fn cosmetic_changes() {
+    let mut doc = crate::parse("<p style='display:block!important'>kept").unwrap();
+    let p = doc.find("p").unwrap();
+    let visible = |d: &crate::dom::Document| layout(d, 320.).unwrap().iter().any(|b| b.handle == p);
+    doc.set_cosmetics(".ad\n#other");
+    assert!(visible(&doc));
+    doc.set_attr(p, "class", "extra ad");
+    assert!(!visible(&doc));
+    doc.set_cosmetics("");
+    assert!(visible(&doc));
+}

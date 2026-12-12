@@ -23,6 +23,7 @@ pub enum Kind {
     ScriptPolicy,
     ModuleRequest,
     ModuleSource,
+    Cosmetics,
 }
 
 impl Kind {
@@ -33,7 +34,7 @@ impl Kind {
             Self::ModuleRequest => 2048,
             Self::ScriptPolicy => 1,
             Self::Viewport => 4,
-            Self::Article | Self::Frame => 262144,
+            Self::Article | Self::Frame | Self::Cosmetics => 262144,
         };
         if len > limit {
             Err(Error::Size)

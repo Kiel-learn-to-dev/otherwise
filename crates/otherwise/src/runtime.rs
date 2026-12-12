@@ -95,8 +95,10 @@ impl Runtime {
     }
 }
 
-pub fn run(id: Identity, source: &str, allow: bool) -> Result<(), Error> {
-    let mut runtime = Runtime::start(engine::parse(source).ok_or(Error::Size)?, allow, id)?;
+pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(), Error> {
+    let mut doc = engine::parse(source).ok_or(Error::Size)?;
+    doc.set_cosmetics(cosmetics);
+    let mut runtime = Runtime::start(doc, allow, id)?;
     send(&mut io::stdout().lock(), id, Kind::ModuleRequest, &[])?;
     let mut article = runtime.read(Document::article)?;
     if article.heading.is_empty() {

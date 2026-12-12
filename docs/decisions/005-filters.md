@@ -22,3 +22,5 @@ Chạy ./benchmarks/filters.ps1, ba tiến trình mới Release x64. Đọc Priv
 | 3 | 44 | 4395008 | 22376448 |
 
 C2 nạp một lần trong luồng IPC khi mở trang HTTP đầu tiên. Nếu thiếu bộ đã kiểm tra, bản thử loopback ghi cảnh báo và chỉ chặn hai mẫu script /ads.js và /tracker.js. Broker kiểm tra URL tài liệu từng hop, dùng URL cuối của tài liệu làm nguồn cho module. Chưa mở Internet.
+
+C3a gửi selector class và ID đơn giản qua IPC tối đa 256 KiB mỗi tài liệu. Selector phức tạp, thủ tục và phần vượt giới hạn chưa áp dụng. Tính lại trên cây tài liệu khi layout, không sửa DOM hay xuyên shadow root. Chi phí sao chép theo tab chưa nằm trong phép đo C1.

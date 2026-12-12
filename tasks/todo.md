@@ -69,7 +69,7 @@ Chạy cargo test --locked -p otherwise-script và cổng chuẩn từng phần.
 
 - [x] **C1** Matcher adblock, snapshot EasyList và ABPVN có hash, chi phí nạp riêng, license. net/filters.rs, benchmarks, docs · M · dep B7e
 - [x] **C2** Broker xét nguồn và loại tài nguyên trước từng hop. Đếm kết nối bị chặn và cho phép. net/lib.rs, tests/http.rs · M · dep C1
-- [ ] **C3a** CSS theo site có thể gỡ, áp lại sau đổi class. net, ipc, runtime, engine/style · M · dep C2
+- [x] **C3a** CSS theo site có thể gỡ, áp lại sau đổi class. net, ipc, runtime, engine/style · M · dep C2
 - [ ] **C3b** Menu ngoại lệ, reload và hoàn tác. Kiểm tra hai site độc lập. otherwise UI và tests · M · dep C3a
 - [ ] **C4** Cập nhật ngoài luồng UI. Test bộ cắt cụt, quá cỡ, sai hash và giữ bộ trước. net/filters.rs, tests · M · dep C3b
 

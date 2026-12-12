@@ -40,6 +40,7 @@ pub struct Document {
     id: u64,
     pub(crate) nodes: Vec<Node>,
     free: Vec<usize>,
+    cosmetics: std::collections::HashSet<String>,
     pub quirks: html5ever::tree_builder::QuirksMode,
 }
 impl Default for Document {
@@ -64,6 +65,7 @@ impl Document {
             nodes,
             quirks: html5ever::tree_builder::QuirksMode::NoQuirks,
             free: vec![],
+            cosmetics: Default::default(),
         }
     }
     fn handle(&self, index: usize) -> Handle {
@@ -105,6 +107,20 @@ impl Document {
             );
         }
         None
+    }
+    pub fn set_cosmetics(&mut self, rules: &str) {
+        self.cosmetics = rules.lines().map(String::from).collect();
+    }
+    pub(crate) fn hidden(&self, h: Handle) -> bool {
+        !self.cosmetics.is_empty()
+            && (self
+                .attr(h, "id")
+                .is_some_and(|id| self.cosmetics.contains(&format!("#{id}")))
+                || self.attr(h, "class").is_some_and(|classes| {
+                    classes
+                        .split_ascii_whitespace()
+                        .any(|c| self.cosmetics.contains(&format!(".{c}")))
+                }))
     }
     pub fn article(&self) -> crate::Article {
         crate::tree::project(&self.nodes)

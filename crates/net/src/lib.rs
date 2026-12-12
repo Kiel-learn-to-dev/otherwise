@@ -16,6 +16,7 @@ pub struct Page {
     pub address: String,
     pub html: String,
     pub allow_scripts: bool,
+    pub cosmetics: String,
 }
 impl std::fmt::Debug for Page {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -184,6 +185,11 @@ impl Broker {
                         .read_to_vec()
                         .map_err(|_| Error::Body)?;
                     return Ok(Page {
+                        cosmetics: if module {
+                            String::new()
+                        } else {
+                            self.1.cosmetics(url.as_str())
+                        },
                         address: url.into(),
                         allow_scripts,
                         html: String::from_utf8(bytes).map_err(|_| Error::Body)?,

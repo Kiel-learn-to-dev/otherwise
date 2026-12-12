@@ -11,3 +11,12 @@ fn context_and_exceptions() {
     assert!(!blocked("ad.js", "https://example.com", "image"));
     assert!(!blocked("keep.js", "https://example.com", "script"));
 }
+
+#[test]
+fn cosmetics_respect_site_and_exceptions() {
+    let f = Filters::parse(
+        "##.banner\nnews.example.org#@#.banner\nnews.example.org###promo\nnews.example.org##.complex:hover",
+    );
+    assert_eq!(f.cosmetics("https://news.example.org/"), "#promo");
+    assert_eq!(f.cosmetics("https://example.com/"), ".banner");
+}

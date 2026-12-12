@@ -39,6 +39,7 @@ pub fn worker() -> Result<(), Error> {
         [1] => true,
         _ => return Err(Error::Permission),
     };
+    let cosmetics = receive(&mut input, doc, Kind::Cosmetics)?;
     let source = receive(&mut input, doc, Kind::Parse)?;
     drop(input);
     drop(output);
@@ -46,6 +47,7 @@ pub fn worker() -> Result<(), Error> {
         doc,
         std::str::from_utf8(&source).map_err(|_| Error::Size)?,
         allow,
+        std::str::from_utf8(&cosmetics).map_err(|_| Error::Size)?,
     )
 }
 
@@ -129,6 +131,7 @@ impl Renderer {
                     send(&mut input, doc, Kind::Hello, &[])?;
                     receive(&mut output, doc, Kind::Ready)?;
                     let mut allow = false;
+                    let mut cosmetics = String::new();
                     static BROKER: std::sync::OnceLock<otherwise_net::Broker> =
                         std::sync::OnceLock::new();
                     let html = if let Some(url) = address.as_deref() {
@@ -138,6 +141,7 @@ impl Renderer {
                         {
                             Ok(page) => {
                                 allow = page.allow_scripts;
+                                cosmetics = page.cosmetics;
                                 final_url = Some(page.address);
                                 page.html
                             }
@@ -147,6 +151,7 @@ impl Renderer {
                         super::RIVER.to_owned()
                     };
                     send(&mut input, doc, Kind::ScriptPolicy, &[u8::from(allow)])?;
+                    send(&mut input, doc, Kind::Cosmetics, cosmetics.as_bytes())?;
                     send(&mut input, doc, Kind::Parse, html.as_bytes())?;
                     for i in 0..=16 {
                         let request = receive(&mut output, doc, Kind::ModuleRequest)?;
