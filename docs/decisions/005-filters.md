@@ -20,3 +20,5 @@ Chạy ./benchmarks/filters.ps1, ba tiến trình mới Release x64. Đọc Priv
 | 1 | 61 | 5005312 | 23126016 |
 | 2 | 45 | 4399104 | 22396928 |
 | 3 | 44 | 4395008 | 22376448 |
+
+C2 nạp một lần trong luồng IPC khi mở trang HTTP đầu tiên. Nếu thiếu bộ đã kiểm tra, bản thử loopback ghi cảnh báo và chỉ chặn hai mẫu script /ads.js và /tracker.js. Broker kiểm tra URL tài liệu từng hop, dùng URL cuối của tài liệu làm nguồn cho module. Chưa mở Internet.

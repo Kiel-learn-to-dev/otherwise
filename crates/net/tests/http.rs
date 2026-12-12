@@ -113,3 +113,25 @@ fn module_paths_and_redirects() {
     assert_eq!(broker.module(&url, "text.js", || true), Err(Error::Denied));
     t.join().unwrap();
 }
+
+#[test]
+fn block_before_connect_and_after_redirect() {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    let denied = format!("http://{}/ads.js", target.local_addr().unwrap());
+    let (url, served) = server(vec![redirect(&denied), ok("kept")]);
+    let broker = Broker::new().with_filters(otherwise_net::filters::Filters::parse(
+        "/ads.js$document,script",
+    ));
+    assert_eq!(broker.get(&url).unwrap_err(), Error::Blocked);
+    assert_eq!(
+        broker.module(&denied, "ads.js", || true).unwrap_err(),
+        Error::Blocked
+    );
+    assert_eq!(broker.get(&url).unwrap().html, "kept");
+    assert_eq!(served.join().unwrap().len(), 2);
+    target.set_nonblocking(true).unwrap();
+    assert_eq!(
+        target.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}

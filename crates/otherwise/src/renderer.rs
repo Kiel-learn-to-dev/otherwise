@@ -132,7 +132,7 @@ impl Renderer {
                     static BROKER: std::sync::OnceLock<otherwise_net::Broker> =
                         std::sync::OnceLock::new();
                     let html = if let Some(url) = address.as_deref() {
-                        let broker = BROKER.get_or_init(otherwise_net::Broker::new);
+                        let broker = BROKER.get_or_init(default_broker);
                         match broker
                             .get_while(url, || active.load(std::sync::atomic::Ordering::Acquire))
                         {
@@ -256,6 +256,27 @@ impl Drop for Renderer {
     }
 }
 
+fn default_broker() -> otherwise_net::Broker {
+    let broker = otherwise_net::Broker::new();
+    // Development builds use the workspace beside target. Packaged builds
+    // look beside the executable and never load lists from the working directory.
+    let dir = std::env::current_exe().ok().and_then(|exe| {
+        let base = exe
+            .ancestors()
+            .take(6)
+            .find(|p| p.file_name().is_some_and(|n| n == "target"))
+            .and_then(|p| p.parent())
+            .or_else(|| exe.parent())?;
+        Some(base.join("filters-local"))
+    });
+    match dir.and_then(|path| otherwise_net::filters::Filters::load(&path).ok()) {
+        Some(filters) => broker.with_filters(filters),
+        None => {
+            eprintln!("Pinned filter lists unavailable. Only built-in local rules active.");
+            broker
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,6 +5,7 @@ use url::{Host, Url};
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Denied,
+    Blocked,
     Redirect,
     Transport,
     Tls,
@@ -22,7 +23,11 @@ impl std::fmt::Debug for Page {
     }
 }
 #[derive(Clone)]
-pub struct Broker(ureq::Agent);
+pub struct Broker(ureq::Agent, std::sync::Arc<filters::Filters>);
+enum Resource<'a> {
+    Document,
+    Module(&'a str),
+}
 impl Default for Broker {
     fn default() -> Self {
         Self::new()
@@ -68,13 +73,22 @@ impl Broker {
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(5)))
             .build();
-        Self(config.into())
+        Self(
+            config.into(),
+            std::sync::Arc::new(filters::Filters::parse(
+                "/ads.js$script\n/tracker.js$script",
+            )),
+        )
+    }
+    pub fn with_filters(mut self, filters: filters::Filters) -> Self {
+        self.1 = std::sync::Arc::new(filters);
+        self
     }
     pub fn get(&self, address: &str) -> Result<Page, Error> {
         self.get_while(address, || true)
     }
     pub fn get_while(&self, address: &str, active: impl Fn() -> bool) -> Result<Page, Error> {
-        self.fetch(address, active, false)
+        self.fetch(address, active, Resource::Document)
     }
     pub fn module(
         &self,
@@ -91,9 +105,14 @@ impl Broker {
             return Err(Error::Denied);
         }
         let target = resolve_link(base, path).ok_or(Error::Denied)?;
-        Ok(self.fetch(&target, active, true)?.html)
+        Ok(self.fetch(&target, active, Resource::Module(base))?.html)
     }
-    fn fetch(&self, address: &str, active: impl Fn() -> bool, module: bool) -> Result<Page, Error> {
+    fn fetch(
+        &self,
+        address: &str,
+        active: impl Fn() -> bool,
+        resource: Resource<'_>,
+    ) -> Result<Page, Error> {
         let mut url = Url::parse(address).map_err(|_| Error::Denied)?;
         for _ in 0..=5 {
             if !active() {
@@ -101,6 +120,14 @@ impl Broker {
             }
             check(&url)?;
             url.set_fragment(None);
+            let (source, kind) = match resource {
+                Resource::Document => (url.as_str(), "document"),
+                Resource::Module(base) => (base, "script"),
+            };
+            if self.1.blocks(url.as_str(), source, kind) {
+                return Err(Error::Blocked);
+            }
+            let module = matches!(resource, Resource::Module(_));
             let mut response = self.0.get(url.as_str()).call().map_err(|err| match err {
                 ureq::Error::Tls(_) | ureq::Error::Rustls(_) => Error::Tls,
                 ureq::Error::Io(e)
