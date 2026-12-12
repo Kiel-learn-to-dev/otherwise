@@ -7,3 +7,6 @@ publish.workspace = true
 
 [dependencies]
 html5ever = "=0.40.1"
+cssparser = "=0.38.0"
+selectors = "=0.43.0"
+precomputed-hash = "0.1"

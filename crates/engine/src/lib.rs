@@ -86,3 +86,4 @@ fn table_foster_parenting() {
     assert_eq!(d.text(children[0]), Some("trước"));
     assert_eq!(children[1], d.find("table").unwrap());
 }
+pub mod style;
