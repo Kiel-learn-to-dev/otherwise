@@ -24,8 +24,10 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 
 ## Giai đoạn 3: Mạng (NAV-01, WEB-01, SEC-01 một phần)
 - [x] **T10** Broker HTTP cục bộ + bản ghi quyết định thư viện · M · dep: Checkpoint 2
-- [ ] **T11** TLS và kiểm thử chứng chỉ sai · M · dep: T10
-- [ ] **T12** Mở trang http(s) thử cục bộ từ ô địa chỉ · M · dep: T11
+- [x] **T11** TLS và kiểm thử chứng chỉ sai · M · dep: T10
+- [ ] **T12a** Chuyển liên kết HTML qua IPC có giới hạn, kiểm tra dữ liệu sai · M · dep: T11
+- [ ] **T12b** Tải qua broker khi sandbox đã sẵn sàng, lưu lịch sử và khôi phục cuộn. Kiểm thử tích hợp local · M · dep: T12a
+- [ ] **T12c** Hiển thị liên kết, địa chỉ cuối và thử lại trên Slint. Kiểm tra UI và build Release · S · dep: T12b
 - [ ] ★ **Checkpoint 3** — người dùng xem lại, lập task cho mốc kế
 
 ## Mốc chưa chia task

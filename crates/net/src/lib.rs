@@ -7,6 +7,7 @@ pub enum Error {
     Denied,
     Redirect,
     Transport,
+    Tls,
     Status,
     Body,
 }
@@ -28,7 +29,7 @@ impl Default for Broker {
 }
 
 fn check(url: &Url) -> Result<(), Error> {
-    if url.scheme() != "http"
+    if !matches!(url.scheme(), "http" | "https")
         || !matches!(url.host(),Some(Host::Ipv4(ip)) if ip==std::net::Ipv4Addr::LOCALHOST)
         || !url.username().is_empty()
         || url.password().is_some()
@@ -39,9 +40,26 @@ fn check(url: &Url) -> Result<(), Error> {
     Ok(())
 }
 
+fn provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    #[expect(
+        deprecated,
+        reason = "Loopback-only prototype. ring has no hybrid PQ groups. Revisit before enabling external TLS."
+    )]
+    let provider = rustls::crypto::ring::default_provider();
+    std::sync::Arc::new(provider)
+}
+
 impl Broker {
     pub fn new() -> Self {
+        Self::with_roots(ureq::tls::RootCerts::WebPki)
+    }
+    fn with_roots(roots: ureq::tls::RootCerts) -> Self {
+        let tls = ureq::tls::TlsConfig::builder()
+            .root_certs(roots)
+            .unversioned_rustls_crypto_provider(provider())
+            .build();
         let config = ureq::Agent::config_builder()
+            .tls_config(tls)
             .proxy(None)
             .max_redirects(0)
             .max_redirects_will_error(false)
@@ -55,11 +73,15 @@ impl Broker {
         for _ in 0..=5 {
             check(&url)?;
             url.set_fragment(None);
-            let mut response = self
-                .0
-                .get(url.as_str())
-                .call()
-                .map_err(|_| Error::Transport)?;
+            let mut response = self.0.get(url.as_str()).call().map_err(|err| match err {
+                ureq::Error::Tls(_) | ureq::Error::Rustls(_) => Error::Tls,
+                ureq::Error::Io(e)
+                    if e.kind() == std::io::ErrorKind::InvalidData && url.scheme() == "https" =>
+                {
+                    Error::Tls
+                }
+                _ => Error::Transport,
+            })?;
             match response.status().as_u16() {
                 301 | 302 | 303 | 307 | 308 => {
                     let location = response
@@ -67,7 +89,11 @@ impl Broker {
                         .get("location")
                         .and_then(|v| v.to_str().ok())
                         .ok_or(Error::Redirect)?;
-                    url = url.join(location).map_err(|_| Error::Redirect)?;
+                    let target = url.join(location).map_err(|_| Error::Redirect)?;
+                    if url.scheme() == "https" && target.scheme() != "https" {
+                        return Err(Error::Denied);
+                    }
+                    url = target;
                 }
                 200 => {
                     let bytes = response
@@ -87,3 +113,6 @@ impl Broker {
         Err(Error::Redirect)
     }
 }
+
+#[cfg(test)]
+mod tls;
