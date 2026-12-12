@@ -31,7 +31,7 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 - [ ] ★ **Checkpoint 3** — [bằng chứng](checkpoint-3.md), tiếp tục M-A
 
 ## Mốc chưa chia task
-- [ ] M-C Chặn quảng cáo · M-E Media · M-F Chính sách tài nguyên · M-G Đóng gói (đã xong M-C và M-D bên dưới)
+- [x] M-C Chặn quảng cáo · M-D Cookie/Fetch/WebAuthn · M-E Media · M-F Chính sách tài nguyên · M-G Đóng gói (đã hoàn tất triển khai và kiểm thử cục bộ; xem [checkpoint-final.md](checkpoint-final.md) cho các mục nghiệm thu thủ công ngoài Internet)
 
 ## M-A — DOM, CSS, layout, paint
 
@@ -109,4 +109,4 @@ Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Ch
 
 ### M-G · Đóng gói và nghiệm thu cuối (SPEC §5.3)
 
-- [ ] **G1** Pipeline đóng gói phát hành, `THIRD_PARTY_NOTICES.txt`, checksum, tài liệu nâng cấp/cập nhật bảo mật và bảng nghiệm thu cuối. scripts/package.ps1, docs/decisions/011-packaging-and-updates.md, checkpoint-final.md · M · dep F2
+- [x] **G1** Pipeline đóng gói phát hành, `THIRD_PARTY_NOTICES.txt`, checksum, tài liệu nâng cấp/cập nhật bảo mật và bảng nghiệm thu cuối. scripts/package.ps1, docs/decisions/011-packaging-and-updates.md, checkpoint-final.md · M · dep F2

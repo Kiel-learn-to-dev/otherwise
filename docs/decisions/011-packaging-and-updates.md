@@ -1,0 +1,7 @@
+# 011 · Đóng gói phát hành, nâng cấp hồ sơ và cập nhật bảo mật
+
+G1 bổ sung quy trình đóng gói bản phát hành Windows x64 (`scripts/package.ps1`) theo SPEC §5.3 và §8.
+
+- **Sản phẩm đóng gói (`dist/otherwise-win64/`):** Chỉ gồm `otherwise.exe` (strip `debuginfo`), thư mục `filters-local/` nếu có, `THIRD_PARTY_NOTICES.txt` sinh từ `cargo metadata --locked`, `manifest.json` (phiên bản, commit, mục tiêu, thời điểm build, SHA256) và `SHA256SUMS.txt`. Script kiểm tra lại không có `.pdb`, khóa bí mật hoặc `state.bin`, đồng thời đối chiếu lại toàn bộ SHA256 sau khi ghi.
+- **Nâng cấp giữ hồ sơ và quay lại bản trước:** Hồ sơ người dùng đặt tại `%LOCALAPPDATA%\Otherwise\Profile-v1` (khóa độc quyền `session.lock`, mã hóa DPAPI theo user, ghi nguyên tử qua tệp tạm `sync_all` + `MoveFileExW`, snapshot JSON có trường phiên bản `1` theo `007-profile.md`). Khi nâng cấp, giữ nguyên schema v1 hoặc sao lưu bản trước khi tăng phiên bản schema; khi quay lại bản trước, chỉ đọc lại snapshot cùng phiên bản mà bản cũ hỗ trợ và không nhập cookie phiên hoặc `sessionStorage`.
+- **Quy trình cập nhật bảo mật:** Kiểm tra `manifest.json` (phiên bản mới hơn và SHA256 khớp gói tải về) trước khi thay thế `otherwise.exe`. Trước khi phát hành công khai cho tài khoản hằng ngày, phải chạy build sạch từ cùng commit + `Cargo.lock` trên máy Windows x64 thứ hai không có môi trường dev, kèm ký số nhị phân (Authenticode) và nghiệm thu thủ công các mã còn `Chưa thử` trong `tasks/checkpoint-final.md`.
