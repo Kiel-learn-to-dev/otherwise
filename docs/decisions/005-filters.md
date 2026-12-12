@@ -30,3 +30,5 @@ C3b dùng hostname chuẩn hóa không gồm cổng, không chia sẻ với tên
 - cargo test --locked -p otherwise-net --test filters snapshot -- --ignored kiểm tra snapshot thật và khác biệt giữa loopback và example.com.
 - cargo test --locked -p otherwise --test local filter_reload -- --ignored --exact dùng broker có quy tắc cục bộ, kiểm tra lệnh vẽ qua ba lần tải trong AppContainer.
 - reversible_exceptions kiểm tra hai hostname trong matcher, không kết nối ra ngoài. Chưa tự động nhấn menu hoặc kiểm tra trên hai site Internet thật.
+
+C4 kiểm tra metadata hai tệp ở lần điều hướng tiếp theo trong luồng điều phối tài liệu. Nạp cặp tệp đã pin khi thay đổi, cùng lúc chỉ có một tác vụ nạp. Một chuỗi redirect và phần lọc hiển thị của nó giữ chung phiên bản. Lỗi giữ engine đang dùng. Chưa có cơ chế tải bản mới từ Internet hay cập nhật pin tự động. Tab đang mở nhận selector mới sau khi tải lại.

@@ -65,6 +65,65 @@ use std::{
     path::Path,
 };
 
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::SystemTime;
+type Stamp = [Option<(SystemTime, u64)>; 2];
+
+fn stamp(dir: &Path) -> Stamp {
+    PINNED.map(|(name, _)| {
+        let metadata = dir.join(name).metadata().ok()?;
+        Some((metadata.modified().ok()?, metadata.len()))
+    })
+}
+
+pub(crate) struct Store {
+    active: RwLock<Arc<Filters>>,
+    directory: Option<PathBuf>,
+    checked: Mutex<Option<Stamp>>,
+}
+impl Store {
+    pub fn new(filters: Filters, directory: Option<PathBuf>) -> Self {
+        Self {
+            active: RwLock::new(Arc::new(filters)),
+            directory,
+            checked: Mutex::new(None),
+        }
+    }
+    pub fn refresh(&self, dir: &Path, force: bool) -> io::Result<()> {
+        let mut last = self
+            .checked
+            .try_lock()
+            .map_err(|_| io::ErrorKind::WouldBlock)?;
+        let current = stamp(dir);
+        if !force && *last == Some(current) {
+            return Ok(());
+        }
+        *last = Some(current);
+        let next = Arc::new(Filters::load(dir)?);
+        let previous = {
+            let mut active = self.active.write().map_err(|_| io::ErrorKind::Other)?;
+            std::mem::replace(&mut *active, next)
+        };
+        drop(previous);
+        Ok(())
+    }
+    pub fn snapshot(&self, navigation: bool) -> io::Result<Arc<Filters>> {
+        if navigation
+            && let Some(dir) = &self.directory
+            && let Err(err) = self.refresh(dir, false)
+            && err.kind() != io::ErrorKind::WouldBlock
+        {
+            eprintln!("Pinned filter update failed. Keeping previous rules.");
+        }
+        Ok(self
+            .active
+            .read()
+            .map_err(|_| io::ErrorKind::Other)?
+            .clone())
+    }
+}
+
 const PINNED: [(&str, &str); 2] = [
     (
         "easylist.txt",
@@ -91,4 +150,27 @@ impl Filters {
         }
         Ok(Self::parse(&text))
     }
+}
+
+#[test]
+#[ignore = "requires the pinned local snapshots"]
+fn swap_preserves_inflight() {
+    let store = Store::new(Filters::parse("##.old"), None);
+    let old = store.snapshot(false).unwrap();
+    store
+        .refresh(Path::new("../../filters-local"), true)
+        .unwrap();
+    let new = store.snapshot(false).unwrap();
+    assert_eq!(old.cosmetics("https://example.com"), ".old");
+    assert!(
+        new.cosmetics("https://example.com")
+            .lines()
+            .any(|s| s == ".ADFooter")
+    );
+    assert!(
+        store
+            .refresh(Path::new("../../filters-local/missing"), true)
+            .is_err()
+    );
+    assert!(Arc::ptr_eq(&new, &store.snapshot(false).unwrap()));
 }

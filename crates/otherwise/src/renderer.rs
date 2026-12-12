@@ -289,12 +289,15 @@ fn default_broker() -> otherwise_net::Broker {
             .or_else(|| exe.parent())?;
         Some(base.join("filters-local"))
     });
-    match dir.and_then(|path| otherwise_net::filters::Filters::load(&path).ok()) {
-        Some(filters) => broker.with_filters(filters),
-        None => {
-            eprintln!("Pinned filter lists unavailable. Only built-in local rules active.");
+    match dir {
+        Some(path) => {
+            let broker = broker.with_filter_directory(path.clone());
+            if broker.refresh(&path).is_err() {
+                eprintln!("Only built-in local rules active.");
+            }
             broker
         }
+        None => broker,
     }
 }
 #[cfg(test)]

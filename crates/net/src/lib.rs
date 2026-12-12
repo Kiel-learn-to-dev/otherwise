@@ -26,7 +26,7 @@ impl std::fmt::Debug for Page {
 #[derive(Clone)]
 pub struct Broker(
     ureq::Agent,
-    std::sync::Arc<filters::Filters>,
+    std::sync::Arc<filters::Store>,
     std::sync::Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
 );
 fn site(address: &str) -> Option<String> {
@@ -87,8 +87,9 @@ impl Broker {
             .build();
         Self(
             config.into(),
-            std::sync::Arc::new(filters::Filters::parse(
-                "/ads.js$script\n/tracker.js$script",
+            std::sync::Arc::new(filters::Store::new(
+                filters::Filters::parse("/ads.js$script\n/tracker.js$script"),
+                None,
             )),
             Default::default(),
         )
@@ -105,8 +106,18 @@ impl Broker {
         }
     }
     pub fn with_filters(mut self, filters: filters::Filters) -> Self {
-        self.1 = std::sync::Arc::new(filters);
+        self.1 = std::sync::Arc::new(filters::Store::new(filters, None));
         self
+    }
+    pub fn with_filter_directory(mut self, dir: std::path::PathBuf) -> Self {
+        self.1 = std::sync::Arc::new(filters::Store::new(
+            filters::Filters::parse("/ads.js$script\n/tracker.js$script"),
+            Some(dir),
+        ));
+        self
+    }
+    pub fn refresh(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        self.1.refresh(dir, true)
     }
     pub fn get(&self, address: &str) -> Result<Page, Error> {
         self.get_while(address, || true)
@@ -138,6 +149,10 @@ impl Broker {
         resource: Resource<'_>,
     ) -> Result<Page, Error> {
         let mut url = Url::parse(address).map_err(|_| Error::Denied)?;
+        let filters = self
+            .1
+            .snapshot(matches!(resource, Resource::Document))
+            .map_err(|_| Error::Denied)?;
         for _ in 0..=5 {
             if !active() {
                 return Err(Error::Denied);
@@ -149,7 +164,7 @@ impl Broker {
                 Resource::Module(base) => (base, "script"),
             };
             let exempt = self.exempt(source);
-            if !exempt && self.1.blocks(url.as_str(), source, kind) {
+            if !exempt && filters.blocks(url.as_str(), source, kind) {
                 return Err(Error::Blocked);
             }
             let module = matches!(resource, Resource::Module(_));
@@ -212,7 +227,7 @@ impl Broker {
                         cosmetics: if module || exempt {
                             String::new()
                         } else {
-                            self.1.cosmetics(url.as_str())
+                            filters.cosmetics(url.as_str())
                         },
                         address: url.into(),
                         allow_scripts,

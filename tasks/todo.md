@@ -71,6 +71,23 @@ Chạy cargo test --locked -p otherwise-script và cổng chuẩn từng phần.
 - [x] **C2** Broker xét nguồn và loại tài nguyên trước từng hop. Đếm kết nối bị chặn và cho phép. net/lib.rs, tests/http.rs · M · dep C1
 - [x] **C3a** CSS theo site có thể gỡ, áp lại sau đổi class. net, ipc, runtime, engine/style · M · dep C2
 - [x] **C3b** Menu ngoại lệ, reload và hoàn tác. Kiểm tra hai site độc lập. otherwise UI và tests · M · dep C3a
-- [ ] **C4** Cập nhật ngoài luồng UI. Test bộ cắt cụt, quá cỡ, sai hash và giữ bộ trước. net/filters.rs, tests · M · dep C3b
+- [x] **C4** Cập nhật ngoài luồng UI. Test bộ cắt cụt, quá cỡ, sai hash và giữ bộ trước. net/filters.rs, tests · M · dep C3b
 
 Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Kiểm tra lại ADS-01 sau C3b và C4.
+
+### M-D · Origin, phiên và API trang
+
+- [ ] **D1a** Broker chốt origin theo URL sau redirect và gắn định danh tài liệu. Từ chối nguồn giả, URL ngoài phạm vi và thế hệ cũ. net/lib.rs, otherwise/renderer.rs, tests · M · dep C4
+- [ ] **D1b** IPC hai chiều có mã yêu cầu và giới hạn. Một đầu đọc cho viewport và phản hồi API. Test sai loại, trả lời muộn và quá tải. ipc, otherwise/runtime.rs, renderer.rs · M · dep D1a
+- [ ] **D2** Cookie HTTP trong bộ nhớ. Test domain, path, expiry, Secure, HttpOnly, SameSite, redirect. net/cookies.rs, lib.rs, tests · M · dep D1a
+- [ ] **D3** Storage theo origin, session theo tab. Test quota, xóa và hai origin. net/storage.rs, otherwise, script · M · dep D1b
+- [ ] **D4a** Fetch, Request, Response, AbortSignal. GET/POST có giới hạn, hủy khi điều hướng. net, runtime, script · M · dep D1b,D2
+- [ ] **D4b** CORS, preflight, credentials, redirect và lọc phản hồi. Test đọc chéo origin bị từ chối. net, tests · M · dep D4a
+- [ ] **D5** document.cookie và CSP. Test HttpOnly, Secure, script và connect-src. net, runtime, script · M · dep D4b
+- [ ] **D6** Hồ sơ Windows, bảo vệ bí mật và ghi nguyên tử. Test mở lại, hết hạn, logout, lỗi file. profile, tests · M · dep D3,D5
+- [ ] **D7** WebCrypto theo nhóm API, vector chuẩn và giới hạn key usage. script, tests · M · dep D1b
+- [ ] **D8a** Kiểm tra WebAuthn origin, RP ID, challenge và timeout với backend giả. host, tests · M · dep D1b
+- [ ] **D8b** Windows WebAuthn với cửa sổ chủ, hủy và phản hồi cũ. host, tests · M · dep D8a
+- [ ] **D9** Kiểm tra SEC-01 và trang công khai trước khi người dùng xác thực. Ghi riêng AUTH-01, PASS-01, đăng xuất. tasks, benchmarks · M · dep D6,D7,D8b
+
+Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6 và D8b. Chia nhỏ thêm khi xác định phạm vi theo mã thực tế.
