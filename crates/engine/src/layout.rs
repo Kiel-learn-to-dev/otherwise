@@ -37,6 +37,7 @@ fn taffy_style(s: Style) -> taffy::Style {
         },
         padding: taffy::Rect::length(s.padding),
         margin: taffy::Rect::length(s.margin),
+        border: taffy::Rect::length(s.border),
         ..Default::default()
     }
 }

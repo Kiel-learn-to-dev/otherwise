@@ -80,6 +80,7 @@ pub struct Style {
     pub height: Option<f32>,
     pub padding: f32,
     pub margin: f32,
+    pub border: f32,
 }
 impl Default for Style {
     fn default() -> Self {
@@ -92,6 +93,7 @@ impl Default for Style {
             height: None,
             padding: 0.,
             margin: 0.,
+            border: 0.,
         }
     }
 }
@@ -106,6 +108,7 @@ enum Value {
     Height(f32),
     Padding(f32),
     Margin(f32),
+    Border(f32),
 }
 impl Value {
     fn apply(self, s: &mut Style) {
@@ -118,6 +121,7 @@ impl Value {
             Self::Height(v) => s.height = Some(v),
             Self::Padding(v) => s.padding = v,
             Self::Margin(v) => s.margin = v,
+            Self::Border(v) => s.border = v,
         }
     }
 }
@@ -166,6 +170,7 @@ fn value(name: &str, t: &Token) -> Option<Value> {
                 "height" => Value::Height(n),
                 "padding" => Value::Padding(n),
                 "margin" => Value::Margin(n),
+                "border-width" if n <= 64. => Value::Border(n),
                 _ => return None,
             })
         }

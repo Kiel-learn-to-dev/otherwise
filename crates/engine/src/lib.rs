@@ -87,4 +87,5 @@ fn table_foster_parenting() {
     assert_eq!(children[1], d.find("table").unwrap());
 }
 pub mod layout;
+pub mod paint;
 pub mod style;
