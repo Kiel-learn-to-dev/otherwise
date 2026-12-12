@@ -98,6 +98,7 @@ fn tab_strip_and_drafts() {
     assert!(!tabs.show_strip());
 }
 pub mod renderer;
+pub mod webauthn;
 
 #[test]
 fn identity_survives_index_change_and_reload_invalidates_reply() {

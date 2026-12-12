@@ -119,3 +119,17 @@ fn storage_bounds() {
     assert!(storage_packet(2, 0, "", "").is_err());
     assert!(storage_packet(0, 1, "", &"x".repeat(65537)).is_err());
 }
+
+#[test]
+fn webauthn_bounds() {
+    let mut stream = vec![];
+    send_numbered(&mut stream, DOC, Kind::WebAuthnRequest, 1, b"{}").unwrap();
+    let (kind, data) =
+        receive_allowed(&mut stream.as_slice(), DOC, &[Kind::WebAuthnRequest]).unwrap();
+    assert_eq!(kind, Kind::WebAuthnRequest);
+    assert_eq!(numbered(&data, 1).unwrap(), b"{}");
+    assert_eq!(
+        send_numbered(&mut vec![], DOC, Kind::WebAuthnReply, 1, &[0; 16381]),
+        Err(Error::Size)
+    );
+}

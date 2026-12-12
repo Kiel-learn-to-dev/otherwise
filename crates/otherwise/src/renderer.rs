@@ -140,6 +140,7 @@ pub struct Renderer {
     pub address: Option<String>,
 
     active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    cancel: std::sync::Arc<crate::webauthn::Cancellation>,
     ready: bool,
     pub timers: bool,
 }
@@ -148,14 +149,29 @@ impl Renderer {
         Self::open(exe, doc, None)
     }
     pub fn open(exe: &Path, doc: Document, address: Option<String>) -> io::Result<Self> {
+        Self::open_with_authenticator(exe, doc, address, None)
+    }
+    pub fn open_with_authenticator(
+        exe: &Path,
+        doc: Document,
+        address: Option<String>,
+        authenticator: Option<std::sync::Arc<dyn crate::webauthn::Authenticator>>,
+    ) -> io::Result<Self> {
         let args = format!("--renderer {} {} {}", doc.tab, doc.id, doc.generation);
         let child = winsandbox::launch(exe, &args)?;
         let (tx, result) = ipc::queue();
         let active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let cancel = std::sync::Arc::new(crate::webauthn::Cancellation::new());
+        let auth = authenticator.unwrap_or_else(|| {
+            AUTHENTICATOR
+                .get_or_init(crate::webauthn::default_authenticator)
+                .clone()
+        });
         let mut renderer = Self {
             layout: None,
             pipes: None,
             active: active.clone(),
+            cancel: cancel.clone(),
             address: None,
 
             doc,
@@ -280,12 +296,73 @@ impl Renderer {
                 }
                 let mut fetches = None;
                 let mut serial = 0u32;
+                let mut webauthn_seq = 0u32;
+                let webauthn_busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                 while let Ok((kind, bytes)) = ipc::receive_allowed(
                     &mut output,
                     doc,
-                    &[Kind::Frame, Kind::StorageRequest, Kind::FetchRequest],
+                    &[
+                        Kind::Frame,
+                        Kind::StorageRequest,
+                        Kind::FetchRequest,
+                        Kind::WebAuthnRequest,
+                    ],
                 ) {
-                    if kind == Kind::FetchRequest {
+                    if kind == Kind::WebAuthnRequest {
+                        if !allow || webauthn_seq >= 16 {
+                            break;
+                        }
+                        if webauthn_busy.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                            break;
+                        }
+                        let Some(access) = authority.as_ref() else {
+                            break;
+                        };
+                        let Ok(origin) = access.origin(doc).map(str::to_owned) else {
+                            break;
+                        };
+                        webauthn_seq += 1;
+                        let seq = webauthn_seq;
+                        let Ok(req_bytes) = ipc::numbered(&bytes, seq) else {
+                            break;
+                        };
+                        let Ok(req_json) = std::str::from_utf8(req_bytes).map(str::to_owned) else {
+                            break;
+                        };
+                        let writer = writer.clone();
+                        let active = active.clone();
+                        let cancel = cancel.clone();
+                        let auth = auth.clone();
+                        let busy = webauthn_busy.clone();
+                        if std::thread::Builder::new()
+                            .name("document-webauthn".into())
+                            .spawn(move || {
+                                let (ok, payload) =
+                                    crate::webauthn::execute(&*auth, &origin, &req_json, &cancel);
+                                busy.store(false, std::sync::atomic::Ordering::Release);
+                                if !active.load(std::sync::atomic::Ordering::Acquire)
+                                    || cancel.is_cancelled()
+                                {
+                                    return;
+                                }
+                                let mut out = Vec::with_capacity(1 + payload.len());
+                                out.push(u8::from(ok));
+                                out.extend_from_slice(payload.as_bytes());
+                                if let Ok(mut w) = writer.lock() {
+                                    let _ = ipc::send_numbered(
+                                        &mut *w,
+                                        doc,
+                                        Kind::WebAuthnReply,
+                                        seq,
+                                        &out,
+                                    );
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    } else if kind == Kind::FetchRequest {
                         if !allow || serial >= 128 {
                             break;
                         }
@@ -411,6 +488,7 @@ impl Renderer {
     pub fn stop(&mut self) {
         self.active
             .store(false, std::sync::atomic::Ordering::Release);
+        self.cancel.cancel();
         self.child.stop();
     }
     pub fn poll(&mut self, current: Document) -> State {
@@ -494,9 +572,14 @@ fn start_fetch_worker(
 }
 
 pub(crate) static BROKER: std::sync::OnceLock<otherwise_net::Broker> = std::sync::OnceLock::new();
+static AUTHENTICATOR: std::sync::OnceLock<std::sync::Arc<dyn crate::webauthn::Authenticator>> =
+    std::sync::OnceLock::new();
 /// Install the embedding application's broker before the first navigation.
 pub fn install_broker(broker: otherwise_net::Broker) -> bool {
     BROKER.set(broker).is_ok()
+}
+pub fn install_authenticator(auth: std::sync::Arc<dyn crate::webauthn::Authenticator>) -> bool {
+    AUTHENTICATOR.set(auth).is_ok()
 }
 pub fn exception(address: &str) -> Option<bool> {
     otherwise_net::local_address(address)?;

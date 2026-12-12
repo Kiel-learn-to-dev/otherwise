@@ -3454,6 +3454,7 @@ dependencies = [
  "ipc",
  "otherwise-net",
  "otherwise-script",
+ "ring",
  "serde_json",
  "slint",
  "tempfile",

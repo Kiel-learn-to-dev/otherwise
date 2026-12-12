@@ -11,6 +11,7 @@ pub struct Realm {
     loader: Rc<modules::Loader>,
     sweep: Option<boa_engine::JsObject>,
     on_fetch: Option<boa_engine::JsObject>,
+    on_webauthn: Option<boa_engine::JsObject>,
 }
 impl Realm {
     pub fn new() -> JsResult<Self> {
@@ -36,6 +37,7 @@ impl Realm {
             loader,
             sweep: None,
             on_fetch: None,
+            on_webauthn: None,
         })
     }
     pub fn eval(&mut self, source: &str) -> JsResult<JsValue> {
@@ -154,3 +156,4 @@ mod events {
 }
 mod modules;
 mod storage;
+mod webauthn;

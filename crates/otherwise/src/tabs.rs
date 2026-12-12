@@ -70,10 +70,14 @@ pub struct Tab {
     future: Vec<(Page, f32)>,
     pub draft: String,
     pub scroll: f32,
+    authenticator: Option<std::sync::Arc<dyn crate::webauthn::Authenticator>>,
 }
 impl Tab {
     pub fn document(&self) -> ipc::Document {
         self.identity.0
+    }
+    pub fn set_authenticator(&mut self, auth: std::sync::Arc<dyn crate::webauthn::Authenticator>) {
+        self.authenticator = Some(auth);
     }
     pub fn ensure_renderer(&mut self, exe: &std::path::Path) {
         if !matches!(self.page, Page::River | Page::Local(_)) || self.article.is_some() {
@@ -83,7 +87,12 @@ impl Tab {
             Page::Local(url) => Some(url.clone()),
             _ => None,
         };
-        match Renderer::open(exe, self.document(), address) {
+        match Renderer::open_with_authenticator(
+            exe,
+            self.document(),
+            address,
+            self.authenticator.clone(),
+        ) {
             Ok(worker) => {
                 self.renderer = Some(worker);
                 self.article = Some(State::Loading);

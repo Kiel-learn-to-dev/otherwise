@@ -7,6 +7,7 @@ use std::{io, sync::mpsc::RecvTimeoutError, time::Instant};
 enum Input {
     Viewport(f32),
     Fetch(Vec<u8>),
+    WebAuthn(Vec<u8>),
 }
 enum Runtime {
     Static(Document),
@@ -129,6 +130,18 @@ impl Runtime {
                 .is_ok()
             })
             .map_err(|_| Error::Size)?;
+        realm
+            .install_webauthn(move |sequence, req| {
+                ipc::send_numbered(
+                    &mut io::stdout().lock(),
+                    id,
+                    Kind::WebAuthnRequest,
+                    sequence,
+                    req.as_bytes(),
+                )
+                .is_ok()
+            })
+            .map_err(|_| Error::Size)?;
         scripts.sort_by_key(|(module, _)| *module);
         for (module, source) in scripts {
             if module {
@@ -175,11 +188,17 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
                     Kind::ModuleSource,
                     Kind::StorageReply,
                     Kind::FetchReply,
+                    Kind::WebAuthnReply,
                 ],
             ) {
                 match kind {
                     Kind::FetchReply => {
                         if tx.try_send(Input::Fetch(bytes)).is_err() {
+                            break;
+                        }
+                    }
+                    Kind::WebAuthnReply => {
+                        if tx.try_send(Input::WebAuthn(bytes)).is_err() {
                             break;
                         }
                     }
@@ -258,12 +277,27 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
                     .map_err(|_| Error::Stale)?;
                 continue;
             }
+            Input::WebAuthn(data) => {
+                let Runtime::Script(r) = &mut runtime else {
+                    return Err(Error::Permission);
+                };
+                let (seq, rest) = data.split_first_chunk::<4>().ok_or(Error::Truncated)?;
+                let (&flag, body) = rest.split_first().ok_or(Error::Truncated)?;
+                if flag > 1 {
+                    return Err(Error::Permission);
+                }
+                let payload = std::str::from_utf8(body).map_err(|_| Error::Permission)?;
+                r.complete_webauthn(u32::from_le_bytes(*seq), flag == 1, payload)
+                    .map_err(|_| Error::Stale)?;
+                continue;
+            }
         };
         let list = runtime
             .read(|doc| engine::paint::build(doc, width))?
             .ok_or(Error::Size)?;
         let mut bytes = vec![u8::from(
-            runtime.deadline().is_some() || matches!(&runtime,Runtime::Script(r) if r.fetching()),
+            runtime.deadline().is_some()
+                || matches!(&runtime, Runtime::Script(r) if r.fetching() || r.webauthn_pending()),
         )];
         bytes.extend(crate::frame::encode(&list));
         send(&mut io::stdout().lock(), id, Kind::Frame, &bytes)?;

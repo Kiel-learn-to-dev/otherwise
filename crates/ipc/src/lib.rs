@@ -28,6 +28,8 @@ pub enum Kind {
     StorageReply,
     FetchRequest,
     FetchReply,
+    WebAuthnRequest,
+    WebAuthnReply,
 }
 
 impl Kind {
@@ -41,6 +43,7 @@ impl Kind {
             Self::ModuleRequest => 2052,
             Self::ScriptPolicy => 1,
             Self::Viewport => 4,
+            Self::WebAuthnRequest | Self::WebAuthnReply => 16384,
             Self::Article | Self::Frame | Self::Cosmetics => 262144,
         };
         if len > limit {
