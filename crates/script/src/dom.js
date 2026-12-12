@@ -12,16 +12,11 @@
       this.defaultPrevented = false;
     }
     preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
+    stopImmediatePropagation() { this.immediate = this.stopped = true; }
     stopPropagation() { this.stopped = true; }
   }
-  class Node {
-    constructor(secret, id) {
-      if (secret !== key) throw new TypeError("Illegal constructor");
-      ids.set(this, id);
-      weak[id] = new WeakRef(this);
-      listeners.set(this, []);
-      children.set(this, []);
-    }
+  class EventTarget {
+    constructor() { listeners.set(this, []); }
     addEventListener(type, fn, options) {
       if (typeof fn !== "function") return;
       const list = listeners.get(this);
@@ -37,7 +32,7 @@
     dispatchEvent(event) {
       if (!(event instanceof Event) || event.currentTarget) throw new TypeError("Invalid event");
       event.target = this;
-      event.stopped = false;
+      event.immediate = event.stopped = false;
       const path = [this];
       if (event.bubbles) for(let n=this.parentNode; n; n=n.parentNode) path.push(n);
       try {
@@ -48,11 +43,21 @@
             if (l.type !== event.type || !list.includes(l)) continue;
             if (l.once) target.removeEventListener(l.type, l.fn);
             l.fn.call(target, event);
+            if (event.immediate) break;
           }
           if (event.stopped) break;
         }
       } finally { event.currentTarget = null; }
       return !event.defaultPrevented;
+    }
+  }
+  class Node extends EventTarget {
+    constructor(secret, id) {
+      if (secret !== key) throw new TypeError("Illegal constructor");
+      super();
+      ids.set(this, id);
+      weak[id] = new WeakRef(this);
+      children.set(this, []);
     }
     get nodeType() { return op("type", ids.get(this)); }
     get localName() { return op("tag", ids.get(this)); }
@@ -134,7 +139,11 @@
       stack.push(node);
     }
   }
-  Object.assign(globalThis, {document, Node, Document, Event});
+  Object.assign(globalThis, {document, Node, Document, Event, EventTarget});
+  listeners.set(globalThis, []);
+  for(const name of ["addEventListener","removeEventListener","dispatchEvent"]) {
+    globalThis[name] = EventTarget.prototype[name].bind(globalThis);
+  }
   return () => {
     let dead = "";
     for(let i=1; i<weak.length; ++i) {
@@ -143,3 +152,4 @@
     return dead;
   };
 })(globalThis.__dom);
+

@@ -71,7 +71,8 @@ fn no_sandbox_no_fetch() {
     );
 }
 
-fn scripted(policy: &'static str, script: &'static str) -> Tab {
+fn scripted(policy: &'static str, script: &str) -> Tab {
+    let script = script.to_owned();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
@@ -127,4 +128,31 @@ fn runaway_script_fails_only_its_tab() {
     assert!(matches!(tab.article, Some(State::Failed)));
     let good = scripted("", "document.getElementById('msg').textContent='đọc được'");
     assert_eq!(otherwise::content(&good).1, "đọc được");
+}
+
+#[test]
+#[ignore = "use tests/compat.ps1 to fetch the pinned upstream sources"]
+fn upstream() {
+    let source = std::env::var("OTHERWISE_TEST_JS").unwrap();
+    assert!(!source.to_lowercase().contains("</script"));
+    let script = format!(
+        r#"
+ "use strict";
+ const output=document.getElementById('msg');
+ const Test262Error=Error;
+ function assert_equals(a,b){{if(!Object.is(a,b)) throw new Error('different values')}}
+ function assert_true(v){{assert_equals(v,true)}}
+ function assert_false(v){{assert_equals(v,false)}}
+ const assert={{sameValue:assert_equals}};
+ let passed=0;
+ function test(f){{ f();output.textContent=String(++passed); }}
+ function $DONE(err){{if(err!==undefined)throw err;output.textContent=String(++passed)}}
+ {source}
+ "#
+    );
+    let tab = scripted("", &script);
+    assert_eq!(
+        otherwise::content(&tab).1,
+        std::env::var("OTHERWISE_EXPECT_COUNT").unwrap()
+    );
 }
