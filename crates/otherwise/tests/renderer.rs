@@ -29,7 +29,7 @@ fn crash_is_local_and_retry_works() {
     assert_eq!(wait(&mut first), State::Failed);
     assert!(matches!(wait(&mut other), State::Ready(..)));
     let mut retry = launch();
-    let State::Ready(title, body) = wait(&mut retry) else {
+    let State::Ready(title, body, _) = wait(&mut retry) else {
         panic!("retry failed")
     };
     assert_eq!(title, "Bến đò buổi sớm");

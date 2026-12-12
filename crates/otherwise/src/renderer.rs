@@ -11,7 +11,7 @@ use std::{
 pub enum State {
     Loading,
     Unchanged,
-    Ready(String, String),
+    Ready(String, String, Vec<String>),
     LocalOnly(String, String),
     Failed,
     Discarded,
@@ -34,26 +34,47 @@ pub fn worker() -> Result<(), Error> {
     receive(&mut input, doc, Kind::Hello)?;
     send(&mut output, doc, Kind::Ready, &[])?;
     let source = receive(&mut input, doc, Kind::Parse)?;
-    let (heading, body) = super::article(std::str::from_utf8(&source).map_err(|_| Error::Size)?);
-    let mut payload = (heading.len() as u32).to_le_bytes().to_vec();
-    payload.extend(heading.as_bytes());
-    payload.extend(body.as_bytes());
+    let article = engine::read_fixture(std::str::from_utf8(&source).map_err(|_| Error::Size)?)
+        .ok_or(Error::Size)?;
+    let mut payload = Vec::new();
+    for value in [article.heading, article.paragraphs.join("\n\n")]
+        .into_iter()
+        .chain(article.links)
+    {
+        payload.extend((value.len() as u32).to_le_bytes());
+        payload.extend(value.as_bytes());
+    }
     send(&mut output, doc, Kind::Article, &payload)?;
     // EOF releases this document if the coordinator exits unexpectedly.
     let _ = input.read(&mut [0])?;
     Ok(())
 }
 
-fn decode(bytes: &[u8]) -> Option<State> {
-    let (len, text) = bytes.split_at_checked(4)?;
-    let title_len = u32::from_le_bytes(len.try_into().ok()?) as usize;
-    let (title, body) = std::str::from_utf8(text)
-        .ok()?
-        .split_at_checked(title_len)?;
+fn decode(mut bytes: &[u8]) -> Option<State> {
+    fn take(bytes: &mut &[u8]) -> Option<String> {
+        let (prefix, remaining) = bytes.split_at_checked(4)?;
+        let len = u32::from_le_bytes(prefix.try_into().ok()?) as usize;
+        let (text, rest) = remaining.split_at_checked(len)?;
+        *bytes = rest;
+        Some(std::str::from_utf8(text).ok()?.to_owned())
+    }
+    let title = take(&mut bytes)?;
+    let body = take(&mut bytes)?;
     if title.is_empty() || body.is_empty() {
         return None;
     }
-    Some(State::Ready(title.into(), body.into()))
+    let mut links = Vec::new();
+    while !bytes.is_empty() {
+        if links.len() >= 64 {
+            return None;
+        }
+        let link = take(&mut bytes)?;
+        if link.len() > 2048 {
+            return None;
+        }
+        links.push(link);
+    }
+    Some(State::Ready(title, body, links))
 }
 
 pub struct Renderer {

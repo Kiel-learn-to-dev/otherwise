@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Text projection for trusted, bundled HTML only. No script or resource loader.
+//! Bounded HTML projection for the renderer and bundled fixture. No script or resource loader.
 mod tree;
 use html5ever::{parse_document, tendril::TendrilSink};
 
@@ -7,6 +7,7 @@ use html5ever::{parse_document, tendril::TendrilSink};
 pub struct Article {
     pub heading: String,
     pub paragraphs: Vec<String>,
+    pub links: Vec<String>,
 }
 
 pub fn read_fixture(source: &str) -> Option<Article> {
@@ -44,4 +45,10 @@ mod tests {
             );
         }
     }
+}
+
+#[test]
+fn links_follow_document_order() {
+    let article=read_fixture("<h1>Bài</h1><p>Mở <a href='/b'>tin</a><template><a href='/no'>ẩn</a></template><a href='c'>thêm</a>").unwrap();
+    assert_eq!(article.links, ["/b", "c"]);
 }

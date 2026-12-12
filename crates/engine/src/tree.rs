@@ -15,6 +15,7 @@ type Id = usize;
 struct Node {
     name: Option<QualName>,
     text: String,
+    href: Option<String>,
     parent: Option<Id>,
     children: Vec<Id>,
     template: Option<Id>,
@@ -62,6 +63,11 @@ fn project(nodes: &[Node]) -> Article {
         match tag {
             "head" | "script" | "style" | "template" => continue,
             "h1" if result.heading.is_empty() => block = Some(true),
+            "a" if result.links.len() < 64 => {
+                if let Some(href) = &n.href {
+                    result.links.push(href.clone());
+                }
+            }
             "p" => {
                 result.paragraphs.push(String::new());
                 block = Some(false);
@@ -110,10 +116,14 @@ impl TreeSink for Sink {
             a[*id].name.as_ref().expect("TreeSink element handle")
         })
     }
-    fn create_element(&self, name: QualName, _: Vec<Attribute>, flags: ElementFlags) -> Id {
+    fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Id {
         let template = flags.template.then(|| self.push(Node::default()));
         self.push(Node {
             name: Some(name),
+            href: attrs
+                .into_iter()
+                .find(|a| a.name.local == html5ever::local_name!("href") && a.value.len() <= 2048)
+                .map(|a| a.value.to_string()),
             template,
             ..Default::default()
         })
