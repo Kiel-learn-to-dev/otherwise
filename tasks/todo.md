@@ -41,6 +41,6 @@ Mỗi task chạy cổng chuẩn ở đầu file. Kiểm thử engine bằng car
 - [x] **A2** TreeSink trả Document, giữ adapter Article. Test thuộc tính, namespace, template, bảng sai cấu trúc và Unicode. tree.rs, dom.rs, lib.rs · M · dep A1
 - [x] **A3** Cascade CSS. Test ưu tiên, kế thừa, !important và lỗi khai báo. style.rs, lib.rs, manifest và lock · M · dep A2
 - [x] **A4** Taffy và hộp block/flex/grid. Test kích thước, display:none và resize trên fixture. layout.rs, lib.rs, manifest và lock · M · dep A3
-- [ ] **A5** Lệnh vẽ chữ, nền, viền và clip. Kiểm tra giới hạn hình học và thứ tự vẽ. paint.rs, layout.rs, fixture · M · dep A4
-- [ ] **A6** Truyền viewport và lệnh vẽ có giới hạn qua IPC. Kiểm tra dữ liệu lỗi, cuộn và resize trên Slint. ipc, renderer.rs, main.rs, tests · M · dep A5
+- [x] **A5** Lệnh vẽ chữ, nền, viền và clip. Kiểm tra giới hạn hình học và thứ tự vẽ. paint.rs, layout.rs, fixture · M · dep A4
+- [x] **A6** Truyền viewport và lệnh vẽ có giới hạn qua IPC. Kiểm tra dữ liệu lỗi, cuộn và resize trên Slint. ipc, renderer.rs, main.rs, tests · M · dep A5
 - [ ] **A7** Cập nhật vùng đổi, so sánh kết quả với vẽ toàn phần sau sửa DOM/CSS và resize. paint.rs, layout.rs, tests · M · dep A6

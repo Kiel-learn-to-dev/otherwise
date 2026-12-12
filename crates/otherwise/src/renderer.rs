@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use ipc::{Document, Error, Kind, receive, send};
 use std::{
-    io::{self, Read},
+    io::{self, PipeReader, PipeWriter},
     path::Path,
     sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
@@ -35,8 +35,9 @@ pub fn worker() -> Result<(), Error> {
     receive(&mut input, doc, Kind::Hello)?;
     send(&mut output, doc, Kind::Ready, &[])?;
     let source = receive(&mut input, doc, Kind::Parse)?;
-    let article = engine::read_fixture(std::str::from_utf8(&source).map_err(|_| Error::Size)?)
-        .ok_or(Error::Size)?;
+    let document =
+        engine::parse(std::str::from_utf8(&source).map_err(|_| Error::Size)?).ok_or(Error::Size)?;
+    let article = document.article();
     let mut payload = Vec::new();
     for value in [article.heading, article.paragraphs.join("\n\n")]
         .into_iter()
@@ -46,8 +47,11 @@ pub fn worker() -> Result<(), Error> {
         payload.extend(value.as_bytes());
     }
     send(&mut output, doc, Kind::Article, &payload)?;
-    // EOF releases this document if the coordinator exits unexpectedly.
-    let _ = input.read(&mut [0])?;
+    while let Ok(request) = receive(&mut input, doc, Kind::Viewport) {
+        let width = f32::from_le_bytes(request.try_into().map_err(|_| Error::Size)?);
+        let frame = engine::paint::build(&document, width).ok_or(Error::Size)?;
+        send(&mut output, doc, Kind::Frame, &crate::frame::encode(&frame))?;
+    }
     Ok(())
 }
 
@@ -78,11 +82,15 @@ fn decode(mut bytes: &[u8]) -> Option<State> {
     Some(State::Ready(title, body, links))
 }
 
+type Pipes = (PipeWriter, PipeReader);
+type LayoutResult = (Pipes, Option<engine::paint::List>);
 pub struct Renderer {
+    layout: Option<Receiver<LayoutResult>>,
+    pipes: Option<Pipes>,
     child: winsandbox::Process,
     doc: Document,
     deadline: Instant,
-    result: Receiver<(Option<State>, std::io::PipeWriter, Option<String>)>,
+    result: Receiver<(Option<State>, Pipes, Option<String>)>,
     pub address: Option<String>,
     active: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ready: bool,
@@ -97,6 +105,8 @@ impl Renderer {
         let (tx, result) = ipc::queue();
         let active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let mut renderer = Self {
+            layout: None,
+            pipes: None,
             active: active.clone(),
             address: None,
             doc,
@@ -143,9 +153,42 @@ impl Renderer {
                 };
 
                 let response = exchange().ok();
-                let _ = tx.try_send((response, input, final_url));
+                let _ = tx.try_send((response, (input, output), final_url));
             })?;
         Ok(renderer)
+    }
+    pub fn layout(&mut self, width: f32) -> io::Result<Option<engine::paint::List>> {
+        if let Some(rx) = &self.layout {
+            match rx.try_recv() {
+                Ok((pipes, frame)) => {
+                    self.pipes = Some(pipes);
+                    self.layout = None;
+                    let frame = frame.ok_or(io::ErrorKind::InvalidData)?;
+                    if frame.width == width {
+                        return Ok(Some(frame));
+                    }
+                }
+                Err(TryRecvError::Empty) if Instant::now() < self.deadline => return Ok(None),
+                _ => return Err(io::ErrorKind::BrokenPipe.into()),
+            }
+        }
+        let Some((mut input, mut output)) = self.pipes.take() else {
+            return Ok(None);
+        };
+        let doc = self.doc;
+        let (tx, rx) = ipc::queue();
+        std::thread::Builder::new()
+            .name("layout-ipc".into())
+            .spawn(move || {
+                let frame = send(&mut input, doc, Kind::Viewport, &width.to_le_bytes())
+                    .and_then(|_| receive(&mut output, doc, Kind::Frame))
+                    .ok()
+                    .and_then(|bytes| crate::frame::decode(&bytes, width));
+                let _ = tx.try_send(((input, output), frame));
+            })?;
+        self.deadline = Instant::now() + Duration::from_secs(5);
+        self.layout = Some(rx);
+        Ok(None)
     }
     pub fn exited(&mut self) -> bool {
         !matches!(self.child.wait(Duration::ZERO), Ok(None))
@@ -169,7 +212,7 @@ impl Renderer {
         match self.result.try_recv() {
             Ok((Some(article), input, final_url)) => {
                 self.address = final_url;
-                self.child.stdin = Some(input);
+                self.pipes = Some(input);
                 self.ready = true;
                 article
             }

@@ -8,7 +8,13 @@ slint::slint! {
     min-width: 38px;
     max-width: 44px;
  }
+ export struct DrawItem { left:float, top:float, w:float, h:float, ink:color, fill:color, stroke:float, size:float, label:string }
  export component Browser inherits Window {
+    in property <[DrawItem]> commands;
+    in property <float> canvas-height;
+    in property <color> canvas-background;
+    out property <float> viewport: reader.visible-width / 1px;
+    private property <bool> painted: root.canvas-height > 0;
     title: "Otherwise";
     preferred-width: 820px;
     preferred-height: 540px;
@@ -23,7 +29,7 @@ slint::slint! {
     in property <string> body;
     out property <float> offset: -reader.content-y / 1px;
     out property <float> limit: max(0px,reader.content-height - reader.visible-height) / 1px;
-    public function restore(pos:float) { reader.content-y = -min(pos, root.limit)*1px; }
+    public function restore(pos:float) { reader.content-y = -clamp(pos, 0, root.limit)*1px; }
     in property <[string]> titles;
     in property <int> active;
     callback action(string);
@@ -84,8 +90,42 @@ slint::slint! {
         if root.failed : Button { text: "Thử lại"; accessible-label: "Thử lại"; clicked => { root.action("reload"); } }
         reader := ScrollView {
             content-width: self.visible-width;
-            content-height: paper.preferred-height;
+            content-height: root.painted ? max(reader.visible-height,root.canvas-height * 1px + root.links.length*42px) : paper.preferred-height;
+            if root.painted : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: reader.visible-width;
+                height: max(root.canvas-height * 1px,reader.visible-height);
+                background: root.canvas-background;
+                clip: true;
+                for item in root.commands: Rectangle {
+                    x: item.left * 1px;
+                    y: item.top * 1px;
+                    width: item.w * 1px;
+                    height: item.h * 1px;
+                    background: item.fill;
+                    border-width: item.stroke * 1px;
+                    border-color: item.ink;
+                    if item.label != "" : TextInput {
+                        text: item.label;
+                        read-only: true;
+                        color: item.ink;
+                        font-size: item.size * 1px;
+                        wrap: word-wrap;
+                        vertical-alignment: top;
+                    }
+                }
+            }
+            for url[idx] in root.links: Button {
+                visible: root.painted;
+                y: root.canvas-height*1px + idx*42px;
+                height: 38px;
+                width: reader.visible-width;
+                text: url;
+                clicked => {root.action("link-" + idx);}
+            }
             paper := VerticalLayout {
+                visible: !root.painted;
                 width: reader.visible-width;
                 padding-left: max(24px,(self.width - 600px)/2);
                 padding-right: self.padding-left;
@@ -117,6 +157,33 @@ slint::slint! {
 }
 fn display(ui: &Browser, tab: &otherwise::tabs::Tab) {
     let (heading, body) = otherwise::content(tab);
+    let color = |c: u32| slint::Color::from_argb_encoded(0xff000000 | c);
+    let items: Vec<DrawItem> = tab
+        .frame
+        .iter()
+        .flat_map(|f| &f.commands)
+        .map(|c| DrawItem {
+            left: c.rect.x,
+            top: c.rect.y,
+            w: c.rect.width,
+            h: c.rect.height,
+            ink: color(c.color),
+            fill: c.fill.map(color).unwrap_or_default(),
+            stroke: c.border,
+            size: c.size,
+            label: c.text.as_str().into(),
+        })
+        .collect();
+    ui.set_canvas_background(color(
+        tab.frame
+            .as_ref()
+            .and_then(|f| f.commands.first())
+            .filter(|c| c.rect.x == 0. && c.rect.y == 0.)
+            .and_then(|c| c.fill)
+            .unwrap_or(0xffffff),
+    ));
+    ui.set_commands(items.as_slice().into());
+    ui.set_canvas_height(tab.frame.as_ref().map_or(0., |f| f.height));
     ui.set_failed(matches!(
         tab.article,
         Some(otherwise::renderer::State::Failed | otherwise::renderer::State::Network(_))
@@ -169,6 +236,18 @@ fn main() -> Result<(), slint::PlatformError> {
                     && let Some(ui) = window.upgrade()
                 {
                     tab.draft = ui.get_address().into();
+                }
+                if i == active
+                    && let Some(ui) = window.upgrade()
+                    && tab.update_layout(ui.get_viewport().round())
+                {
+                    let position = if ui.get_canvas_height() > 0. {
+                        ui.get_offset()
+                    } else {
+                        tab.scroll
+                    };
+                    display(&ui, tab);
+                    ui.invoke_restore(position);
                 }
                 if tab.poll()
                     && i == active

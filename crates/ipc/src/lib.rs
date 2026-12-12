@@ -18,6 +18,8 @@ pub enum Kind {
     Ready,
     Parse,
     Article,
+    Viewport,
+    Frame,
 }
 
 impl Kind {
@@ -25,7 +27,8 @@ impl Kind {
         let limit = match self {
             Self::Hello | Self::Ready => 0,
             Self::Parse => 65536,
-            Self::Article => 262144,
+            Self::Viewport => 4,
+            Self::Article | Self::Frame => 262144,
         };
         if len > limit {
             Err(Error::Size)

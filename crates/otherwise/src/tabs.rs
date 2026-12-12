@@ -58,6 +58,7 @@ pub struct Tab {
     identity: Identity,
     renderer: Option<Renderer>,
     pub article: Option<State>,
+    pub frame: Option<engine::paint::List>,
     past: Vec<(Page, f32)>,
     future: Vec<(Page, f32)>,
     pub draft: String,
@@ -94,6 +95,28 @@ impl Tab {
             }
         }
     }
+    pub fn update_layout(&mut self, width: f32) -> bool {
+        if !matches!(self.page, Page::Local(_))
+            || !matches!(self.article, Some(State::Ready(..)))
+            || self.frame.as_ref().is_some_and(|f| f.width == width)
+            || !(1. ..=16384.).contains(&width)
+        {
+            return false;
+        }
+        let Some(r) = self.renderer.as_mut() else {
+            return false;
+        };
+        match r.layout(width) {
+            Ok(None) => return false,
+            Ok(Some(frame)) => self.frame = Some(frame),
+            Err(_) => {
+                self.renderer = None;
+                self.frame = None;
+                self.article = Some(State::Failed);
+            }
+        }
+        true
+    }
     pub fn poll(&mut self) -> bool {
         let current = self.document();
         let Some(worker) = self.renderer.as_mut() else {
@@ -107,6 +130,7 @@ impl Tab {
             }
             State::Failed => {
                 self.renderer = None;
+                self.frame = None;
                 self.article = Some(State::Failed);
             }
             State::Network(err) => {
@@ -168,6 +192,7 @@ impl Tab {
     }
     fn load(&mut self, page: Page) {
         self.renderer = None;
+        self.frame = None;
         self.article = None;
         self.identity.0.id = next_id();
         self.identity.0.generation += 1;

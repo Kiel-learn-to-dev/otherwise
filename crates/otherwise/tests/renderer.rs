@@ -76,3 +76,23 @@ fn tab_failure_and_retry() {
     assert!(tab.article.is_none());
     assert!(!tab.poll());
 }
+
+#[test]
+fn resize_inside_sandbox() {
+    let mut r = launch();
+    assert!(matches!(wait(&mut r), State::Ready(..)));
+    let mut heights = vec![];
+    for width in [640., 240.] {
+        let start = Instant::now();
+        loop {
+            if let Some(frame) = r.layout(width).unwrap() {
+                assert!(frame.commands.iter().any(|c| c.text.contains("Bến đò")));
+                heights.push(frame.height);
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(6));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    assert!(heights[1] > heights[0]);
+}

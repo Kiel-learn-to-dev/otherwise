@@ -77,6 +77,9 @@ pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
             let text = d.text(h)?.split_whitespace().collect::<Vec<_>>().join(" ");
             let mut builder = cx.ranged_builder(&mut fonts, &text, 1., true);
             builder.push_default(StyleProperty::FontSize(s.size));
+            builder.push_default(StyleProperty::LineHeight(
+                parley::LineHeight::FontSizeRelative(1.5),
+            ));
             let lines = builder.build(&text);
             texts.insert(h, text);
             tree.new_leaf_with_context(taffy_style(s), lines).ok()?
