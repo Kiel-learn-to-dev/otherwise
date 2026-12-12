@@ -125,6 +125,12 @@ fn refresh(ui: &Browser, tabs: &mut Tabs) {
     ui.set_active(tabs.active as i32);
 }
 fn main() -> Result<(), slint::PlatformError> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--renderer")) {
+        if otherwise::renderer::worker().is_err() {
+            std::process::exit(2);
+        }
+        return Ok(());
+    }
     let ui = Browser::new()?;
     let mut tabs = Tabs::new();
     refresh(&ui, &mut tabs);

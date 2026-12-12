@@ -16,7 +16,7 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 
 ## Giai đoạn 2: Cách ly (SEC-01)
 - [x] **T7** Hợp đồng IPC: định danh, thế hệ, quyền, giới hạn kích thước · S–M · dep: Checkpoint 1
-- [ ] **T8a** Bắt tay, parse riêng, timeout, kill và dọn 100 renderer. Kiểm tra bằng cargo test --locked -p otherwise --test renderer · M · dep: T7
+- [x] **T8a** Bắt tay, parse riêng, timeout, kill và dọn 100 renderer. Kiểm tra bằng cargo test --locked -p otherwise --test renderer · M · dep: T7
 - [ ] **T8b** Nối Slint, định danh ổn định, bỏ phản hồi cũ và thử lại từng tab. Kiểm tra unit, tích hợp và UI · M · dep: T8a
 - [ ] **T9** Spike AppContainer + kiểm thử âm (rủi ro cao, tách 9a/9b) · L · dep: T8
 - [ ] ★ **Checkpoint 2** — người dùng xem lại

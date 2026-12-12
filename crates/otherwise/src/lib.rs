@@ -85,3 +85,4 @@ fn tab_strip_and_drafts() {
     tabs.close(1);
     assert!(!tabs.show_strip());
 }
+pub mod renderer;

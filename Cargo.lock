@@ -2868,6 +2868,7 @@ name = "otherwise"
 version = "0.1.0"
 dependencies = [
  "engine",
+ "ipc",
  "slint",
 ]
 
