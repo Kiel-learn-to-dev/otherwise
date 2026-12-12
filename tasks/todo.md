@@ -7,12 +7,12 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 
 ## Giai đoạn 1: Offline (UI-01, NAV-01, WEB-01, TAB-01, PERF-01 một phần)
 - [x] **T1** Cổng chuẩn xanh trên mã hiện có; tách lib/bin để 3 test `tabs` chạy · S · dep: T0
-- [ ] **T2** Cửa sổ Slint + thanh công cụ (spike rủi ro Slint) · M · dep: T1
-- [ ] **T3** Hiển thị `river.html` qua `engine`, cuộn, lưu vị trí · M · dep: T2
-- [ ] **T4** Ô địa chỉ chỉ điều hướng khi Enter + phím tắt · M · dep: T3
-- [ ] **T5** Hàng tab chỉ hiện khi ≥ 2 tab, giữ trạng thái từng tab · M · dep: T3 (song song T4)
-- [ ] **T6** Đo cơ sở RAM cửa sổ trống, DPI, tên truy cập · S · dep: T4, T5
-- [ ] ★ **Checkpoint 1** — người dùng xem lại
+- [ ] **T2** (đã triển khai, còn nghiệm thu) Cửa sổ Slint + thanh công cụ (spike rủi ro Slint) · M · dep: T1
+- [ ] **T3** (đã triển khai, còn nghiệm thu) Hiển thị `river.html` qua `engine`, cuộn, lưu vị trí · M · dep: T2
+- [ ] **T4** (đã triển khai, còn nghiệm thu) Ô địa chỉ chỉ điều hướng khi Enter + phím tắt · M · dep: T3
+- [x] **T5** Hàng tab chỉ hiện khi ≥ 2 tab, giữ trạng thái từng tab · M · dep: T3 (song song T4)
+- [x] **T6** Đo cơ sở RAM cửa sổ trống, DPI, tên truy cập · S · dep: T4, T5
+- [ ] ★ **Checkpoint 1** — chờ xem lại [báo cáo và các mục chưa thử](../benchmarks/report-blank.md), đặc biệt UI-01 và IME
 
 ## Giai đoạn 2: Cách ly (SEC-01)
 - [ ] **T7** Hợp đồng IPC: định danh, thế hệ, quyền, giới hạn kích thước · S–M · dep: Checkpoint 1

@@ -8,7 +8,7 @@ SPEC mô tả cả một trình duyệt, từ DOM, JS, media đến đăng nhậ
 
 Mỗi task là một lát dọc: chạy được, kiểm thử được, và có một commit riêng. Mỗi task ghi mã yêu cầu SPEC §2 mà nó đóng góp. Task chỉ đóng góp một phần thì ghi rõ là "một phần". Không task nào được coi là đạt cả mã yêu cầu khi mới đạt một phần.
 
-## Hiện trạng đã kiểm tra (12/12/2026)
+## Trước T0 (12/12/2026) — kết quả hiện tại ở [báo cáo offline](../benchmarks/report-blank.md)
 
 | Mục | Kết quả |
 |---|---|
@@ -69,9 +69,9 @@ T4 và T5 độc lập với nhau sau T3 và có thể làm song song. Các task
 **Mô tả:** Trước T0, repo chưa có commit. Mã đã viết sẵn (engine, tabs, workspace) chưa được duyệt trong kế hoạch này. `/build auto` cần cây làm việc sạch trước khi commit từng task, nên phải chốt một commit gốc.
 
 **Tiêu chí chấp nhận:**
-- [ ] Người dùng chọn một trong hai cách: (a) commit toàn bộ hiện trạng làm baseline `chore: baseline`, hoặc (b) chỉ commit các file kế hoạch/spec trước, phần mã giữ untracked đến khi T1.
-- [ ] `git status --porcelain` rỗng sau khi chốt, ngoại trừ file người dùng chủ động giữ lại và nêu rõ.
-- [ ] `Otherwise-Browser-Hoi-thoai.md` (đã nằm trong `.gitignore`) và `target/` không bị đưa vào.
+- [x] Baseline 8af9f96 đã gồm mã và kế hoạch.
+- [x] `git status --porcelain` rỗng sau khi chốt, ngoại trừ file người dùng chủ động giữ lại và nêu rõ.
+- [x] `Otherwise-Browser-Hoi-thoai.md` (đã nằm trong `.gitignore`) và `target/` không bị đưa vào.
 
 **Kiểm tra:** `git log --oneline` có ít nhất một commit; `git status --short`.
 **Phụ thuộc:** không. **Phạm vi:** XS. **Không tự thực hiện** nếu chưa có xác nhận.
@@ -87,9 +87,9 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Format mã, tách `otherwise` thành lib + bin để 3 test tab chạy được, và xử lý cảnh báo manifest. Không thêm tính năng.
 
 **Tiêu chí chấp nhận:**
-- [ ] `cargo fmt --all -- --check` thoát 0.
-- [ ] `cargo test --locked --workspace` chạy cả 3 test của `engine` và 3 test của `tabs`.
-- [ ] `cargo clippy --locked --workspace --all-targets -- -D warnings` thoát 0 và không còn cảnh báo `dead_code`.
+- [x] `cargo fmt --all -- --check` thoát 0.
+- [x] `cargo test --locked --workspace` chạy cả 3 test của `engine` và 3 test của `tabs`.
+- [x] `cargo clippy --locked --workspace --all-targets -- -D warnings` thoát 0 và không còn cảnh báo `dead_code`.
 
 **Kiểm tra:** Cổng chuẩn; đếm số test chạy là 6.
 **Phụ thuộc:** T0. **File:** `crates/otherwise/src/lib.rs` (mới), `main.rs`, `tabs.rs`, `Cargo.toml` (ghi nhận lý do giữ hoặc bỏ dependency tạm), `engine/src/*.rs` (chỉ format). **Phạm vi:** S.
@@ -101,8 +101,8 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 
 **Tiêu chí chấp nhận:**
 - [ ] `cargo run --locked --package otherwise --bin otherwise` mở cửa sổ có đủ thanh công cụ. Mọi nút có tên truy cập (accessible label).
-- [ ] View-model có test: nút Quay lại bị tắt khi `past` rỗng và bật sau khi điều hướng. Có thêm một test cho trường hợp ngược lại.
-- [ ] Không còn vòng vẽ chạy liên tục khi UI không đổi (quan sát CPU nền lúc đứng yên).
+- [x] View-model có test: nút Quay lại bị tắt khi `past` rỗng và bật sau khi điều hướng. Có thêm một test cho trường hợp ngược lại.
+- [x] Không còn vòng vẽ chạy liên tục khi UI không đổi (quan sát CPU nền lúc đứng yên).
 
 **Kiểm tra:** Cổng chuẩn; chạy tay và chụp ảnh cửa sổ vào `benchmarks/` (không có dữ liệu riêng tư).
 **Phụ thuộc:** T1. **File:** `ui/*.slint`, `build.rs`, `lib.rs`, `main.rs`, `Cargo.toml`. **Phạm vi:** M.
@@ -113,9 +113,9 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Tab ở trang `otherwise:river` nạp `river.html`, gọi `engine::read_fixture`, hiển thị tiêu đề và đoạn văn có dấu tiếng Việt, cuộn được, và lưu `scroll` theo tab. Trang không hợp lệ hiện thông báo Ngoại tuyến.
 
 **Tiêu chí chấp nhận:**
-- [ ] Bài mẫu hiển thị đúng dấu tiếng Việt (so với ảnh chụp tham chiếu bằng mắt, ghi lại môi trường).
+- [x] Bài mẫu hiển thị đúng dấu tiếng Việt (so với ảnh chụp tham chiếu bằng mắt, ghi lại môi trường).
 - [ ] Cuộn đến cuối và quay lại tab khác rồi trở lại giữ đúng vị trí cuộn (kiểm thử trên view-model, có một ca âm: cuộn vượt giới hạn bị chặn).
-- [ ] Nội dung vượt 64 KiB hoặc thiếu tiêu đề/đoạn văn hiện trạng thái lỗi có nghĩa, không panic.
+- [x] Nội dung vượt 64 KiB hoặc thiếu tiêu đề/đoạn văn hiện trạng thái lỗi có nghĩa, không panic.
 
 **Kiểm tra:** Cổng chuẩn; chạy tay.
 **Phụ thuộc:** T2. **File:** `ui/*.slint`, `lib.rs`, `tabs.rs`, `tests/fixtures/`. **Phạm vi:** M.
@@ -125,7 +125,7 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Ô địa chỉ chỉ điều hướng khi nhấn Enter, không gửi gì khi đang gõ. Hỗ trợ Back/Forward, Ctrl+L, Alt+←/→, F5. Chỉ các route cục bộ đã có trong `Page::resolve`; URL ngoài chuyển sang trang Ngoại tuyến và không lộ chuỗi truy vấn riêng tư vào địa chỉ.
 
 **Tiêu chí chấp nhận:**
-- [ ] Gõ từng ký tự không thay đổi `Page` (test). Nhấn Enter mới điều hướng (test).
+- [x] Gõ từng ký tự không thay đổi `Page` (test). Nhấn Enter mới điều hướng (test).
 - [ ] Ctrl+L chọn toàn bộ ô địa chỉ; Alt+←/→ và F5 hoạt động (kiểm tra tay, ghi nhận).
 - [ ] Nhập tiếng Việt bằng IME vào ô địa chỉ không mất ký tự (kiểm tra tay trên Windows, ghi phiên bản).
 
@@ -136,9 +136,9 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Ctrl+T mở tab, Ctrl+W đóng, Ctrl+Tab đổi tab. Hàng tab chỉ hiện khi có từ hai tab. Mỗi tab giữ trang, lịch sử, bản nháp địa chỉ và vị trí cuộn riêng.
 
 **Tiêu chí chấp nhận:**
-- [ ] Mở tab thứ hai thì hàng tab xuất hiện; đóng về một tab thì ẩn đi (test view-model).
-- [ ] Đóng tab cuối cùng thoát ứng dụng có kiểm soát; đóng chỉ số không tồn tại không làm gì (đã có ở `tab_identity`, giữ nguyên).
-- [ ] Đổi qua lại giữa hai tab giữ nguyên cuộn và bản nháp của từng tab.
+- [x] Mở tab thứ hai thì hàng tab xuất hiện; đóng về một tab thì ẩn đi (test view-model).
+- [x] Đóng tab cuối cùng thoát ứng dụng có kiểm soát; đóng chỉ số không tồn tại không làm gì (đã có ở `tab_identity`, giữ nguyên).
+- [x] Đổi qua lại giữa hai tab giữ nguyên cuộn và bản nháp của từng tab.
 
 **Phụ thuộc:** T3 (song song được với T4). **File:** `ui/*.slint`, `lib.rs`, `tabs.rs`. **Phạm vi:** M.
 
@@ -147,16 +147,16 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Viết kịch bản đo Private Working Set toàn cây tiến trình cho kịch bản "Cửa sổ trống", ổn định 60 giây, theo SPEC §7. Ghi kết quả có môi trường đầy đủ. Kiểm tra bố cục ở DPI 100/150/200%. Chưa tối ưu gì, chỉ lấy số liệu gốc.
 
 **Tiêu chí chấp nhận:**
-- [ ] `benchmarks/` có kịch bản chạy lại được và một báo cáo ghi phiên bản toolchain, commit, CPU, GPU, RAM, bản Windows, DPI. Báo cáo không chứa dữ liệu riêng tư.
-- [ ] Số đo cửa sổ trống được báo kèm mục tiêu ≤ 50 MiB và kết luận đạt/không đạt. Không đạt thì không chỉnh số.
-- [ ] Mã yêu cầu nào chưa thử được ghi "chưa thử", không tính là đạt.
+- [x] `benchmarks/` có kịch bản chạy lại được và một báo cáo ghi phiên bản toolchain, commit, CPU, GPU, RAM, bản Windows, DPI. Báo cáo không chứa dữ liệu riêng tư.
+- [x] Số đo cửa sổ trống được báo kèm mục tiêu ≤ 50 MiB và kết luận đạt/không đạt. Không đạt thì không chỉnh số.
+- [x] Mã yêu cầu nào chưa thử được ghi "chưa thử", không tính là đạt.
 
 **Phụ thuộc:** T4, T5. **File:** `benchmarks/*.ps1`, `benchmarks/report-*.md`. **Phạm vi:** S.
 
 ### ★ Checkpoint 1 — Offline
-- [ ] Cổng chuẩn xanh; tổng số test đã chạy được ghi lại.
-- [ ] Mở `otherwise.exe`, đọc bài mẫu, đổi tab, quay lại đúng vị trí cuộn.
-- [ ] Báo cáo T6 có số đo cơ sở. Thoát bình thường không còn tiến trình Otherwise.
+- [x] Cổng chuẩn xanh; 12 test đạt.
+- [x] Mở `otherwise.exe`, đọc bài mẫu, đổi tab, quay lại đúng vị trí cuộn.
+- [x] Báo cáo T6 có số đo cơ sở. Thoát bình thường không còn tiến trình Otherwise.
 - [ ] **Người dùng xem lại** trước khi sang Phase 2.
 
 ---
@@ -275,8 +275,8 @@ Thứ tự gợi ý theo rủi ro. Mỗi mốc kết thúc bằng một câu tr�
 
 ## Câu hỏi cần bạn trả lời
 
-1. **Baseline Git (T0):** commit toàn bộ hiện trạng làm baseline, hay chỉ commit spec/kế hoạch trước và để mã đi qua T1?
+1. T0 đã có baseline 8af9f96.
 2. **SPEC vẫn ghi "Chờ duyệt yêu cầu".** Bạn đã duyệt đặc tả chưa? Ba điểm §8 cần xác nhận: trang khởi động (`https://music.youtube.com/` khi mở bình thường), bộ chỉ tiêu RAM/độ mượt đề xuất, và quy ước dùng thư viện Rust độc lập cùng API Windows.
-3. **Nếu Slint không chạy được trên máy này (T2):** dừng và hỏi, hay chuyển ngay sang Win32?
+3. T2 đã liên kết và chạy được Slint.
 4. **Cho phép T9 chạy ở chế độ chỉ-cục-bộ** nếu không tạo được AppContainer, hay coi đó là điều kiện dừng toàn dự án?
 5. Mốc **M-D (Google/WebAuthn)** có nên được thử sớm hơn M-A để biết sớm Google có chấp nhận engine không, đổi lại hiển thị trang thật đến muộn hơn?
