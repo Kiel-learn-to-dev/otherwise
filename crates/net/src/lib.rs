@@ -432,4 +432,128 @@ pub fn resolve_link(base: &str, href: &str) -> Option<String> {
     check(&target).ok()?;
     Some(target.into())
 }
+
+pub fn redact_url(raw: &str) -> String {
+    let Ok(mut url) = Url::parse(raw) else {
+        return "[redacted]".into();
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        return "[redacted]".into();
+    }
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+    url.into()
+}
+
+pub fn search_url(query: &str) -> Option<String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || trimmed.len() > 1024 || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    let mut url = Url::parse("https://www.google.com/search").ok()?;
+    url.query_pairs_mut().append_pair("q", trimmed);
+    Some(url.into())
+}
+
+pub fn resolve_address_bar(input: &str, allow_external: bool) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    if let Some(local) = local_address(trimmed) {
+        return Some(local);
+    }
+    if !allow_external {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("javascript:") || lower.starts_with("data:") || lower.starts_with("file:")
+    {
+        return None;
+    }
+    if trimmed.contains("://") {
+        let url = Url::parse(trimmed).ok()?;
+        if url.scheme() != "https"
+            || url.host().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.port() == Some(0)
+        {
+            return None;
+        }
+        return Some(url.into());
+    }
+    search_url(trimmed)
+}
+
 pub mod filters;
+
+#[cfg(test)]
+mod sec_and_nav_tests {
+    use super::*;
+
+    #[test]
+    fn redacts_secrets_in_urls_and_debug_logs() {
+        let secret_url = "https://user:pass1234@127.0.0.1:8443/callback?secret_token=xyz&session_cookie=abc#frag";
+        let redacted = redact_url(secret_url);
+        assert_eq!(redacted, "https://127.0.0.1:8443/callback");
+        for leak in [
+            "pass1234",
+            "secret_token",
+            "xyz",
+            "session_cookie",
+            "abc",
+            "frag",
+        ] {
+            assert!(!redacted.contains(leak), "leak found: {leak}");
+        }
+        assert_eq!(redact_url("javascript:alert('secret')"), "[redacted]");
+
+        let page = Page {
+            status: 200,
+            address: secret_url.into(),
+            html: "<p>secret_token=xyz</p>".into(),
+            allow_scripts: false,
+            connect: Connect::Deny,
+            cosmetics: String::new(),
+        };
+        let dbg = format!("{page:?} {:?}", Error::Tls);
+        for leak in [
+            "pass1234",
+            "secret_token",
+            "xyz",
+            "session_cookie",
+            "127.0.0.1",
+        ] {
+            assert!(!dbg.contains(leak), "debug log leaked: {leak}");
+        }
+    }
+
+    #[test]
+    fn address_bar_and_vietnamese_search_resolution() {
+        let q = search_url("bến đò buổi sớm").unwrap();
+        assert!(q.starts_with("https://www.google.com/search?q="));
+        assert!(q.contains("b%E1%BA%BFn"));
+        assert!(search_url("   ").is_none());
+
+        assert_eq!(
+            resolve_address_bar("http://127.0.0.1:8080/news", false).as_deref(),
+            Some("http://127.0.0.1:8080/news")
+        );
+        assert!(resolve_address_bar("https://vnexpress.net/", false).is_none());
+        assert!(resolve_address_bar("bến đò", false).is_none());
+
+        assert_eq!(
+            resolve_address_bar("https://vnexpress.net/bai-viet", true).as_deref(),
+            Some("https://vnexpress.net/bai-viet")
+        );
+        assert_eq!(
+            resolve_address_bar("bến đò buổi sớm", true).as_deref(),
+            Some(q.as_str())
+        );
+        assert!(resolve_address_bar("http://vnexpress.net/", true).is_none());
+        assert!(resolve_address_bar("javascript:alert(1)", true).is_none());
+    }
+}
