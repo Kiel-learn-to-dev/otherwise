@@ -6,14 +6,19 @@ use std::{rc::Rc, time::Instant};
 pub struct Realm {
     jobs: Rc<jobs::Jobs>,
     cx: Context,
+    loader: Rc<modules::Loader>,
     sweep: Option<boa_engine::JsObject>,
 }
 impl Realm {
     pub fn new() -> JsResult<Self> {
+        Self::with_modules(|_| None)
+    }
+    pub fn with_modules(fetch: impl Fn(&str) -> Option<String> + 'static) -> JsResult<Self> {
+        let loader = Rc::new(modules::Loader::new(Box::new(fetch)));
         let jobs = Rc::new(jobs::Jobs::default());
         let mut cx = Context::builder()
             .can_block(false)
-            .module_loader(Rc::new(boa_engine::module::MapModuleLoader::new()))
+            .module_loader(loader.clone())
             .job_executor(jobs.clone())
             .build()?;
         jobs::install(&mut cx, jobs.clone())?;
@@ -24,6 +29,7 @@ impl Realm {
         Ok(Self {
             cx,
             jobs,
+            loader,
             sweep: None,
         })
     }
@@ -141,3 +147,4 @@ mod events {
         assert_eq!(r.collect_detached().unwrap(), 2);
     }
 }
+mod modules;

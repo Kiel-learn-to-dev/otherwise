@@ -15,3 +15,5 @@ Chạy ./tests/compat.ps1. Script tải đúng revision và chuyển nội dung 
 - test262 e4a5a93b463b02653ce963c58c9fabbfaec528d3 đạt 4/4 tệp Promise.prototype.then A4.1_T1, A4.1_T2, A4.2_T1, A4.2_T2.
 - WPT 17145bca20ef4c58e777310fc6eb21bc7c306617 đạt 6/6 trường hợp trong ba tệp EventTarget-add-remove-listener, AddEventListenerOptions-once, EventTarget-removeEventListener.
 - Không bỏ qua trường hợp nào trong tập đã chọn. Chưa chạy phần còn lại của hai bộ.
+
+B6 cho phép module nội tuyến nhập đường dẫn ./ bên dưới thư mục trang qua broker loopback. Giới hạn 16 yêu cầu, cùng origin, MIME JavaScript, không redirect và không đọc hệ thống tệp. Loader đóng sau giai đoạn khởi tạo. Chưa hỗ trợ src, import map hay tải động sau khởi tạo.

@@ -12,6 +12,7 @@ use std::{
 
 enum Microtask {
     Promise(PromiseJob),
+    Async(boa_engine::job::NativeAsyncJob),
     Callback(JsObject),
 }
 #[derive(Default)]
@@ -57,6 +58,7 @@ fn limit() -> boa_engine::JsError {
 impl JobExecutor for Jobs {
     fn enqueue_job(self: Rc<Self>, job: Job, _: &mut Context) {
         match job {
+            Job::AsyncJob(j) => self.queue(Microtask::Async(j)),
             Job::PromiseJob(p) => self.queue(Microtask::Promise(p)),
             _ => self.failed.set(true),
         }
@@ -76,6 +78,17 @@ impl JobExecutor for Jobs {
             }
             left -= 1;
             match job {
+                Microtask::Async(j) => {
+                    let cell = RefCell::new(&mut *cx);
+                    let mut task = j.call(&cell);
+                    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+                    match std::pin::Pin::new(&mut task).poll(&mut context) {
+                        std::task::Poll::Ready(result) => {
+                            result?;
+                        }
+                        std::task::Poll::Pending => return Err(limit()),
+                    }
+                }
                 Microtask::Promise(p) => {
                     p.call(cx)?;
                 }

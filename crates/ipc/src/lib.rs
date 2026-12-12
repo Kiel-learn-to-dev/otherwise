@@ -21,13 +21,16 @@ pub enum Kind {
     Viewport,
     Frame,
     ScriptPolicy,
+    ModuleRequest,
+    ModuleSource,
 }
 
 impl Kind {
     fn check(self, len: usize) -> Result<(), Error> {
         let limit = match self {
             Self::Hello | Self::Ready => 0,
-            Self::Parse => 65536,
+            Self::Parse | Self::ModuleSource => 65536,
+            Self::ModuleRequest => 2048,
             Self::ScriptPolicy => 1,
             Self::Viewport => 4,
             Self::Article | Self::Frame => 262144,

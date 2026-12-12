@@ -87,3 +87,29 @@ fn body_limit() {
     assert!(Broker::new().get(&url).is_err());
     server.join().unwrap();
 }
+
+#[test]
+fn module_paths_and_redirects() {
+    let broker = Broker::new();
+    for path in [
+        "../other.js",
+        "/absolute.js",
+        "http://127.0.0.1/",
+        "%2E%2E/escape",
+        "file:a",
+    ] {
+        assert_eq!(
+            broker.module("http://127.0.0.1/site/index", path, || true),
+            Err(Error::Denied)
+        );
+    }
+    let (url, t) = server(vec![redirect("https://example.org/other.js")]);
+    assert_eq!(
+        broker.module(&url, "redirect.js", || true),
+        Err(Error::Denied)
+    );
+    assert_eq!(t.join().unwrap().len(), 1);
+    let (url, t) = server(vec![ok("<p>not a module")]);
+    assert_eq!(broker.module(&url, "text.js", || true), Err(Error::Denied));
+    t.join().unwrap();
+}

@@ -129,9 +129,9 @@ impl Renderer {
                     send(&mut input, doc, Kind::Hello, &[])?;
                     receive(&mut output, doc, Kind::Ready)?;
                     let mut allow = false;
+                    static BROKER: std::sync::OnceLock<otherwise_net::Broker> =
+                        std::sync::OnceLock::new();
                     let html = if let Some(url) = address.as_deref() {
-                        static BROKER: std::sync::OnceLock<otherwise_net::Broker> =
-                            std::sync::OnceLock::new();
                         let broker = BROKER.get_or_init(otherwise_net::Broker::new);
                         match broker
                             .get_while(url, || active.load(std::sync::atomic::Ordering::Acquire))
@@ -148,7 +148,27 @@ impl Renderer {
                     };
                     send(&mut input, doc, Kind::ScriptPolicy, &[u8::from(allow)])?;
                     send(&mut input, doc, Kind::Parse, html.as_bytes())?;
-                    decode(&receive(&mut output, doc, Kind::Article)?).ok_or(Error::Size)
+                    for i in 0..=16 {
+                        let request = receive(&mut output, doc, Kind::ModuleRequest)?;
+                        if request.is_empty() {
+                            return decode(&receive(&mut output, doc, Kind::Article)?)
+                                .ok_or(Error::Size);
+                        }
+                        if !allow || i == 16 {
+                            return Err(Error::Permission);
+                        }
+                        let base = final_url.as_deref().ok_or(Error::Permission)?;
+                        let path = std::str::from_utf8(&request).map_err(|_| Error::Permission)?;
+                        let source = BROKER
+                            .get()
+                            .ok_or(Error::Permission)?
+                            .module(base, path, || {
+                                active.load(std::sync::atomic::Ordering::Acquire)
+                            })
+                            .map_err(|_| Error::Permission)?;
+                        send(&mut input, doc, Kind::ModuleSource, source.as_bytes())?;
+                    }
+                    Err(Error::Size)
                 };
 
                 let response = exchange().ok();

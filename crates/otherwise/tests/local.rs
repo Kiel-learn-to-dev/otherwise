@@ -156,3 +156,50 @@ fn upstream() {
         std::env::var("OTHERWISE_EXPECT_COUNT").unwrap()
     );
 }
+
+#[test]
+fn module_from_page_directory() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = server.local_addr().unwrap();
+    let task = thread::spawn(move || {
+        server.set_nonblocking(true).unwrap();
+        let start = Instant::now();
+        for (path, mime, body) in [
+            (
+                "/site/home",
+                "text/html",
+                "<h1>Sông</h1><p id='msg'>old</p><script type=module>import {text} from './data.js';document.getElementById('msg').textContent=text</script>",
+            ),
+            (
+                "/site/data.js",
+                "text/javascript",
+                "export const text='đã tải';",
+            ),
+        ] {
+            let mut stream = loop {
+                if let Ok((s, _)) = server.accept() {
+                    break s;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5));
+                thread::sleep(Duration::from_millis(10));
+            };
+            stream.set_nonblocking(false).unwrap();
+            let mut lines = BufReader::new(&stream).lines();
+            assert_eq!(
+                lines.next().unwrap().unwrap(),
+                format!("GET {path} HTTP/1.1")
+            );
+            for line in lines {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+        }
+    });
+    let mut tab = Tab::default();
+    tab.navigate(&format!("http://{addr}/site/home"));
+    load(&mut tab);
+    assert_eq!(otherwise::content(&tab).1, "đã tải");
+    task.join().unwrap();
+}

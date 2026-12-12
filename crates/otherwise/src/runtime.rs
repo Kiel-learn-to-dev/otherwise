@@ -9,7 +9,7 @@ enum Runtime {
     Script(Box<Realm>),
 }
 impl Runtime {
-    fn start(document: Document, allow: bool) -> Result<Self, Error> {
+    fn start(document: Document, allow: bool, id: Identity) -> Result<Self, Error> {
         if !allow {
             return Ok(Self::Static(document));
         }
@@ -29,15 +29,18 @@ impl Runtime {
                         if document.attr(node, "src").is_none()
                             && matches!(
                                 document.attr(node, "type").unwrap_or("").trim(),
-                                "" | "text/javascript" | "application/javascript"
+                                "" | "text/javascript" | "application/javascript" | "module"
                             ) =>
                     {
-                        scripts.push(
+                        scripts.push((
+                            document
+                                .attr(node, "type")
+                                .is_some_and(|t| t.trim() == "module"),
                             document
                                 .children(node)
                                 .filter_map(|c| document.text(c))
                                 .collect::<String>(),
-                        );
+                        ));
                         if scripts.len() > 64 {
                             return Err(Error::Size);
                         }
@@ -52,14 +55,30 @@ impl Runtime {
         if scripts.is_empty() {
             return Ok(Self::Static(document));
         }
-        let mut realm = Realm::new().map_err(|_| Error::Size)?;
+        let mut realm = Realm::with_modules(move |path| {
+            send(
+                &mut io::stdout().lock(),
+                id,
+                Kind::ModuleRequest,
+                path.as_bytes(),
+            )
+            .ok()?;
+            String::from_utf8(receive(&mut io::stdin().lock(), id, Kind::ModuleSource).ok()?).ok()
+        })
+        .map_err(|_| Error::Size)?;
         realm.attach(document).map_err(|_| Error::Size)?;
-        for source in scripts {
+        scripts.sort_by_key(|(module, _)| *module);
+        for (module, source) in scripts {
+            if module {
+                realm.module(&source).map_err(|_| Error::Size)?;
+                continue;
+            }
             realm.eval(&source).map_err(|_| Error::Size)?;
         }
         realm
             .eval("document.dispatchEvent(new Event('DOMContentLoaded'))")
             .map_err(|_| Error::Size)?;
+        realm.seal_modules();
         Ok(Self::Script(Box::new(realm)))
     }
     fn read<T>(&self, f: impl FnOnce(&Document) -> T) -> Result<T, Error> {
@@ -77,7 +96,8 @@ impl Runtime {
 }
 
 pub fn run(id: Identity, source: &str, allow: bool) -> Result<(), Error> {
-    let mut runtime = Runtime::start(engine::parse(source).ok_or(Error::Size)?, allow)?;
+    let mut runtime = Runtime::start(engine::parse(source).ok_or(Error::Size)?, allow, id)?;
+    send(&mut io::stdout().lock(), id, Kind::ModuleRequest, &[])?;
     let mut article = runtime.read(Document::article)?;
     if article.heading.is_empty() {
         article.heading = "Trang cục bộ".into();

@@ -74,6 +74,26 @@ impl Broker {
         self.get_while(address, || true)
     }
     pub fn get_while(&self, address: &str, active: impl Fn() -> bool) -> Result<Page, Error> {
+        self.fetch(address, active, false)
+    }
+    pub fn module(
+        &self,
+        base: &str,
+        path: &str,
+        active: impl Fn() -> bool,
+    ) -> Result<String, Error> {
+        if path.len() > 2048
+            || !path
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-/".contains(&c))
+            || path.split('/').any(|s| matches!(s, "" | "." | ".."))
+        {
+            return Err(Error::Denied);
+        }
+        let target = resolve_link(base, path).ok_or(Error::Denied)?;
+        Ok(self.fetch(&target, active, true)?.html)
+    }
+    fn fetch(&self, address: &str, active: impl Fn() -> bool, module: bool) -> Result<Page, Error> {
         let mut url = Url::parse(address).map_err(|_| Error::Denied)?;
         for _ in 0..=5 {
             if !active() {
@@ -92,6 +112,9 @@ impl Broker {
             })?;
             match response.status().as_u16() {
                 301 | 302 | 303 | 307 | 308 => {
+                    if module {
+                        return Err(Error::Denied);
+                    }
                     let location = response
                         .headers()
                         .get("location")
@@ -114,6 +137,19 @@ impl Broker {
                                     mime.trim().eq_ignore_ascii_case("text/html")
                                 })
                             });
+                    if module {
+                        let mime = response
+                            .headers()
+                            .get("content-type")
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|s| s.split(';').next())
+                            .unwrap_or("")
+                            .trim()
+                            .to_ascii_lowercase();
+                        if !matches!(mime.as_str(), "application/javascript" | "text/javascript") {
+                            return Err(Error::Denied);
+                        }
+                    }
                     let bytes = response
                         .body_mut()
                         .with_config()
