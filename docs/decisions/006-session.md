@@ -1,0 +1,7 @@
+# 006 · Phiên web trong thử nghiệm loopback
+
+D1 gắn quyền truy cập với URL cuối đã được broker kiểm tra, tab, tài liệu, thế hệ và trạng thái hủy. Origin chuẩn hóa theo [HTML Standard](https://html.spec.whatwg.org/multipage/browsers.html#origins). Không nhận origin do script khai báo.
+
+D2 dùng cookie 0.18.4 (MIT hoặc Apache-2.0, Rust 1.56, không bật feature bổ sung) để phân tích Set-Cookie. Cargo.lock chỉ thêm crate này. Kho ở host, trong RAM, tối đa 512 mục toàn phiên, 64 mục mỗi origin và 4096 byte mỗi dòng. Giới hạn tiêu đề gửi 8192 byte. Có kiểm thử redirect, path, Max-Age, Expires, SameSite, HttpOnly, Secure, tiền tố và cổng. Tham chiếu [Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
+
+Bản thử cô lập từng origin loopback kể cả cổng, từ chối Domain khác host và Partitioned. Chưa xử lý đầy đủ site đăng ký, iframe, điều hướng do bên thứ ba khởi tạo, cookie phân vùng hay lưu phiên qua khởi động. Chưa dùng cho tài khoản thật.

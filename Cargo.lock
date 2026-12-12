@@ -886,6 +886,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cookie"
+version = "0.18.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010"
+dependencies = [
+ "time",
+ "version_check",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3453,6 +3463,7 @@ name = "otherwise-net"
 version = "0.1.0"
 dependencies = [
  "adblock",
+ "cookie",
  "rcgen",
  "rustls",
  "sha2",

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use std::time::Duration;
+mod cookies;
 use url::{Host, Url};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,6 +29,7 @@ pub struct Broker(
     ureq::Agent,
     std::sync::Arc<filters::Store>,
     std::sync::Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
+    std::sync::Arc<std::sync::Mutex<cookies::Jar>>,
 );
 fn site(address: &str) -> Option<String> {
     let url = Url::parse(address).ok()?;
@@ -92,6 +94,7 @@ impl Broker {
                 None,
             )),
             Default::default(),
+            Default::default(),
         )
     }
     pub fn exempt(&self, address: &str) -> bool {
@@ -153,6 +156,7 @@ impl Broker {
             .1
             .snapshot(matches!(resource, Resource::Document))
             .map_err(|_| Error::Denied)?;
+        let mut cross_site = false;
         for _ in 0..=5 {
             if !active() {
                 return Err(Error::Denied);
@@ -168,7 +172,16 @@ impl Broker {
                 return Err(Error::Blocked);
             }
             let module = matches!(resource, Resource::Module(_));
-            let mut response = self.0.get(url.as_str()).call().map_err(|err| match err {
+            let cookie = self
+                .3
+                .lock()
+                .map_err(|_| Error::Denied)?
+                .header(&url, cross_site, !module, false);
+            let mut request = self.0.get(url.as_str());
+            if !cookie.is_empty() {
+                request = request.header("Cookie", cookie);
+            }
+            let mut response = request.call().map_err(|err| match err {
                 ureq::Error::Tls(_) | ureq::Error::Rustls(_) => Error::Tls,
                 ureq::Error::Io(e)
                     if e.kind() == std::io::ErrorKind::InvalidData && url.scheme() == "https" =>
@@ -177,6 +190,17 @@ impl Broker {
                 }
                 _ => Error::Transport,
             })?;
+            if !active() {
+                return Err(Error::Denied);
+            }
+            {
+                let mut jar = self.3.lock().map_err(|_| Error::Denied)?;
+                for value in response.headers().get_all("set-cookie").iter().take(64) {
+                    if let Ok(line) = value.to_str() {
+                        jar.set(&url, line, false)
+                    }
+                }
+            }
             match response.status().as_u16() {
                 301 | 302 | 303 | 307 | 308 => {
                     if module {
@@ -191,6 +215,7 @@ impl Broker {
                     if url.scheme() == "https" && target.scheme() != "https" {
                         return Err(Error::Denied);
                     }
+                    cross_site |= target.origin() != url.origin();
                     url = target;
                 }
                 200 => {

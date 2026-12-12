@@ -155,3 +155,31 @@ fn reversible_exceptions() {
     assert!(!broker.exempt("https://other.example.com"));
     assert!(!broker.exempt(&url));
 }
+
+#[test]
+fn redirect_sends_only_matching_cookies() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/start", listener.local_addr().unwrap());
+    let service = thread::spawn(move || {
+        let mut counts = vec![];
+        for response in [redirect("/next/page").replacen("Location:", "Set-Cookie: a=test; HttpOnly; Path=/next\r\nSet-Cookie: b=test; Secure\r\nSet-Cookie: c=test; Domain=example.com\r\nSet-Cookie: d=test; Max-Age=0\r\nLocation:",1),ok("done"),ok("other")]{
+     let (mut socket,_)=listener.accept().unwrap();
+     let mut found=0;
+     for line in BufReader::new(&socket).lines(){
+        let line=line.unwrap();
+        if line.is_empty(){break}
+        if line.to_ascii_lowercase().starts_with("cookie:"){
+           assert!(line.ends_with("a=test") && !line.contains(';'));
+           found+=1;
+        }
+     }
+     counts.push(found);
+     write!(socket,"HTTP/1.1 {response}").unwrap();
+   }
+        counts
+    });
+    let broker = Broker::new();
+    broker.get(&url).unwrap();
+    broker.get(&url).unwrap();
+    assert_eq!(service.join().unwrap(), [0, 1, 0]);
+}
