@@ -1,0 +1,85 @@
+use super::*;
+const DOC: Document = Document {
+    tab: 3,
+    id: 8,
+    generation: 2,
+};
+fn packet() -> Vec<u8> {
+    let mut bytes = vec![];
+    send(&mut bytes, DOC, Kind::Parse, b"test").unwrap();
+    bytes
+}
+fn read(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    receive(&mut &bytes[..], DOC, Kind::Parse)
+}
+#[test]
+fn valid() {
+    assert_eq!(read(&packet()).unwrap(), b"test");
+}
+#[test]
+fn stale() {
+    let mut p = packet();
+    p[21] ^= 1;
+    assert_eq!(read(&p), Err(Error::Stale));
+}
+#[test]
+fn wrong_owner() {
+    for i in [5, 13] {
+        let mut p = packet();
+        p[i] ^= 1;
+        assert_eq!(read(&p), Err(Error::Owner));
+    }
+}
+#[test]
+fn over_limit() {
+    let mut p = packet();
+    p[29..33].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(read(&p), Err(Error::Size));
+    assert_eq!(
+        send(&mut vec![], DOC, Kind::Parse, &vec![0; 65537]),
+        Err(Error::Size)
+    );
+}
+#[test]
+fn wrong_authority() {
+    let mut p = packet();
+    p[4] = Kind::Article as u8;
+    assert_eq!(read(&p), Err(Error::Permission));
+}
+#[test]
+fn truncated() {
+    let p = packet();
+    for end in 0..p.len() {
+        assert_eq!(read(&p[..end]), Err(Error::Truncated));
+    }
+}
+#[test]
+fn bounded() {
+    let (tx, _rx) = queue();
+    tx.try_send(1).unwrap();
+    assert!(matches!(
+        tx.try_send(2),
+        Err(std::sync::mpsc::TrySendError::Full(2))
+    ));
+}
+#[test]
+fn random_mutations() {
+    let mut state = 42u32;
+    for i in 0..10000 {
+        let mut p = packet();
+        for b in p.iter_mut().skip(i % 37) {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            *b = (state >> 24) as u8;
+        }
+        let _ = read(&p);
+    }
+}
+#[test]
+fn unknown_version_and_opcode() {
+    let mut p = packet();
+    p[3] = 0;
+    assert_eq!(read(&p), Err(Error::Version));
+    let mut p = packet();
+    p[4] = 255;
+    assert_eq!(read(&p), Err(Error::Permission));
+}

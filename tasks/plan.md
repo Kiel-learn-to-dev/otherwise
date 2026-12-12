@@ -168,9 +168,9 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Crate thuần Rust `ipc` định nghĩa thông điệp có loại, `tab_id`, `doc_id`, `generation`, quyền và độ dài tối đa, kèm bộ mã hóa/giải mã có kiểm tra. Chưa có tiến trình thật, chỉ là luật và test (SPEC §4, Điều hướng và IPC).
 
 **Tiêu chí chấp nhận:**
-- [ ] Thông điệp đúng được chấp nhận; sai thế hệ, quá lớn, loại không có quyền, hoặc cắt cụt đều bị loại với lỗi có kiểu (mỗi trường hợp một test).
-- [ ] Hàng đợi có giới hạn; đầy thì từ chối chứ không tăng bộ nhớ.
-- [ ] `#![forbid(unsafe_code)]`; không panic với dữ liệu ngẫu nhiên (thêm test thuộc tính hoặc fuzz nhẹ).
+- [x] Thông điệp đúng được chấp nhận; sai thế hệ, quá lớn, loại không có quyền, hoặc cắt cụt đều bị loại với lỗi có kiểu (mỗi trường hợp một test).
+- [x] Hàng đợi có giới hạn; đầy thì từ chối chứ không tăng bộ nhớ.
+- [x] `#![forbid(unsafe_code)]`; không panic với dữ liệu ngẫu nhiên (thêm test thuộc tính hoặc fuzz nhẹ).
 
 **Phụ thuộc:** Checkpoint 1. **File:** `crates/ipc/{Cargo.toml,src/lib.rs}`, `Cargo.toml` workspace. **Phạm vi:** S–M.
 

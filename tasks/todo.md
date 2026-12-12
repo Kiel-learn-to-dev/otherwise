@@ -12,11 +12,12 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 - [ ] **T4** (đã triển khai, còn nghiệm thu) Ô địa chỉ chỉ điều hướng khi Enter + phím tắt · M · dep: T3
 - [x] **T5** Hàng tab chỉ hiện khi ≥ 2 tab, giữ trạng thái từng tab · M · dep: T3 (song song T4)
 - [x] **T6** Đo cơ sở RAM cửa sổ trống, DPI, tên truy cập · S · dep: T4, T5
-- [ ] ★ **Checkpoint 1** — chờ xem lại [báo cáo và các mục chưa thử](../benchmarks/report-blank.md), đặc biệt UI-01 và IME
+- [ ] ★ **Checkpoint 1** — đã được yêu cầu tiếp tục, vẫn theo dõi [báo cáo và các mục chưa thử](../benchmarks/report-blank.md), đặc biệt UI-01 và IME
 
 ## Giai đoạn 2: Cách ly (SEC-01)
-- [ ] **T7** Hợp đồng IPC: định danh, thế hệ, quyền, giới hạn kích thước · S–M · dep: Checkpoint 1
-- [ ] **T8** Renderer trong tiến trình riêng, phục hồi khi chết · M · dep: T7
+- [x] **T7** Hợp đồng IPC: định danh, thế hệ, quyền, giới hạn kích thước · S–M · dep: Checkpoint 1
+- [ ] **T8a** Bắt tay, parse riêng, timeout, kill và dọn 100 renderer. Kiểm tra bằng cargo test --locked -p otherwise --test renderer · M · dep: T7
+- [ ] **T8b** Nối Slint, định danh ổn định, bỏ phản hồi cũ và thử lại từng tab. Kiểm tra unit, tích hợp và UI · M · dep: T8a
 - [ ] **T9** Spike AppContainer + kiểm thử âm (rủi ro cao, tách 9a/9b) · L · dep: T8
 - [ ] ★ **Checkpoint 2** — người dùng xem lại
 
