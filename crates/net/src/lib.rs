@@ -13,7 +13,13 @@ pub enum Error {
     Status,
     Body,
 }
+pub struct Response {
+    pub status: u16,
+    pub body: String,
+    pub url: String,
+}
 pub struct Page {
+    status: u16,
     pub address: String,
     pub html: String,
     pub allow_scripts: bool,
@@ -41,6 +47,7 @@ fn site(address: &str) -> Option<String> {
 enum Resource<'a> {
     Document,
     Module(&'a str),
+    Fetch(&'a str, Option<&'a str>),
 }
 impl Default for Broker {
     fn default() -> Self {
@@ -145,6 +152,24 @@ impl Broker {
         let target = resolve_link(base, path).ok_or(Error::Denied)?;
         Ok(self.fetch(&target, active, Resource::Module(base))?.html)
     }
+    pub fn request(
+        &self,
+        base: &str,
+        path: &str,
+        post: Option<&str>,
+        active: impl Fn() -> bool,
+    ) -> Result<Response, Error> {
+        if post.is_some_and(|s| s.len() > 65536) || path.len() > 4096 {
+            return Err(Error::Body);
+        }
+        let target = resolve_link(base, path).ok_or(Error::Denied)?;
+        let page = self.fetch(&target, active, Resource::Fetch(base, post))?;
+        Ok(Response {
+            body: page.html,
+            status: page.status,
+            url: page.address,
+        })
+    }
     fn fetch(
         &self,
         address: &str,
@@ -156,6 +181,12 @@ impl Broker {
             .1
             .snapshot(matches!(resource, Resource::Document))
             .map_err(|_| Error::Denied)?;
+        let is_fetch = matches!(resource, Resource::Fetch(..));
+        let post = if let Resource::Fetch(_, body) = resource {
+            body
+        } else {
+            None
+        };
         let mut cross_site = false;
         for _ in 0..=5 {
             if !active() {
@@ -166,22 +197,44 @@ impl Broker {
             let (source, kind) = match resource {
                 Resource::Document => (url.as_str(), "document"),
                 Resource::Module(base) => (base, "script"),
+                Resource::Fetch(base, _) => (base, "xmlhttprequest"),
             };
             let exempt = self.exempt(source);
-            if !exempt && filters.blocks(url.as_str(), source, kind) {
+            if !exempt
+                && filters.blocks_method(
+                    url.as_str(),
+                    source,
+                    kind,
+                    if post.is_some() { "POST" } else { "GET" },
+                )
+            {
                 return Err(Error::Blocked);
             }
             let module = matches!(resource, Resource::Module(_));
-            let cookie = self
-                .3
-                .lock()
-                .map_err(|_| Error::Denied)?
-                .header(&url, cross_site, !module, false);
-            let mut request = self.0.get(url.as_str());
-            if !cookie.is_empty() {
-                request = request.header("Cookie", cookie);
-            }
-            let mut response = request.call().map_err(|err| match err {
+            let cookie = self.3.lock().map_err(|_| Error::Denied)?.header(
+                &url,
+                cross_site,
+                !module && !is_fetch,
+                false,
+            );
+            let response = if let Some(body) = post {
+                let mut req = self
+                    .0
+                    .post(url.as_str())
+                    .header("Origin", local_origin(source).ok_or(Error::Denied)?)
+                    .header("Content-Type", "text/plain;charset=UTF-8");
+                if !cookie.is_empty() {
+                    req = req.header("Cookie", cookie)
+                }
+                req.send(body.as_bytes())
+            } else {
+                let mut request = self.0.get(url.as_str());
+                if !cookie.is_empty() {
+                    request = request.header("Cookie", cookie)
+                }
+                request.call()
+            };
+            let mut response = response.map_err(|err| match err {
                 ureq::Error::Tls(_) | ureq::Error::Rustls(_) => Error::Tls,
                 ureq::Error::Io(e)
                     if e.kind() == std::io::ErrorKind::InvalidData && url.scheme() == "https" =>
@@ -203,7 +256,7 @@ impl Broker {
             }
             match response.status().as_u16() {
                 301 | 302 | 303 | 307 | 308 => {
-                    if module {
+                    if module || post.is_some() {
                         return Err(Error::Denied);
                     }
                     let location = response
@@ -215,10 +268,13 @@ impl Broker {
                     if url.scheme() == "https" && target.scheme() != "https" {
                         return Err(Error::Denied);
                     }
+                    if is_fetch && target.origin() != url.origin() {
+                        return Err(Error::Denied);
+                    }
                     cross_site |= target.origin() != url.origin();
                     url = target;
                 }
-                200 => {
+                status if status == 200 || is_fetch => {
                     let allow_scripts = !response.headers().contains_key("content-security-policy")
                         && response
                             .headers()
@@ -249,7 +305,8 @@ impl Broker {
                         .read_to_vec()
                         .map_err(|_| Error::Body)?;
                     return Ok(Page {
-                        cosmetics: if module || exempt {
+                        status,
+                        cosmetics: if module || is_fetch || exempt {
                             String::new()
                         } else {
                             filters.cosmetics(url.as_str())

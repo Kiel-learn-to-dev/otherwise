@@ -54,7 +54,10 @@ impl Filters {
         result
     }
     pub fn blocks(&self, url: &str, source: &str, kind: &str) -> bool {
-        Request::new(url, source, kind, "GET")
+        self.blocks_method(url, source, kind, "GET")
+    }
+    pub(crate) fn blocks_method(&self, url: &str, source: &str, kind: &str, method: &str) -> bool {
+        Request::new(url, source, kind, method)
             .map_or(true, |r| self.0.check_network_request(&r).should_block())
     }
 }

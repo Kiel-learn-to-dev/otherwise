@@ -183,3 +183,35 @@ fn redirect_sends_only_matching_cookies() {
     broker.get(&url).unwrap();
     assert_eq!(service.join().unwrap(), [0, 1, 0]);
 }
+
+#[test]
+fn fetch_policy() {
+    let (base, seen) = server(vec![ok("yes"), redirect("/again"), ok("end")]);
+    let broker = Broker::new();
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let bad = format!("http://{}/private", other.local_addr().unwrap());
+    assert!(broker.request(&base, &bad, None, || true).is_err());
+    assert!(broker.request(&base, "/cancel", None, || false).is_err());
+    assert!(
+        broker
+            .request(&base, "/too-big", Some(&"a".repeat(65537)), || true)
+            .is_err()
+    );
+    other.set_nonblocking(true).unwrap();
+    assert_eq!(
+        other.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    let response = broker.request(&base, "./query", None, || true).unwrap();
+    assert_eq!((response.status, response.body), (200, "yes".into()));
+    assert!(broker.request(&base, "/submit", Some(""), || true).is_err());
+    broker.request(&base, "/finish", None, || true).unwrap();
+    assert_eq!(
+        seen.join().unwrap(),
+        [
+            "GET /query HTTP/1.1\r\n",
+            "POST /submit HTTP/1.1\r\n",
+            "GET /finish HTTP/1.1\r\n"
+        ]
+    );
+}
