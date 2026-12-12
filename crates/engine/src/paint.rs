@@ -18,7 +18,44 @@ pub struct List {
     pub height: f32,
     pub commands: Vec<Command>,
 }
+#[derive(Default)]
+pub struct Damage {
+    pub rows: Vec<usize>,
+    pub regions: Vec<Rect>,
+}
 impl List {
+    pub fn update(&mut self, next: Self) -> Damage {
+        let mut damage = Damage::default();
+        if self.width != next.width || self.height != next.height {
+            damage.regions.push(Rect {
+                x: 0.,
+                y: 0.,
+                width: self.width.max(next.width),
+                height: self.height.max(next.height),
+            });
+        }
+        self.width = next.width;
+        self.height = next.height;
+        let len = next.commands.len();
+        for (i, cmd) in next.commands.into_iter().enumerate() {
+            if self.commands.get(i) == Some(&cmd) {
+                continue;
+            }
+            damage.rows.push(i);
+            damage.regions.push(cmd.rect);
+            if let Some(old) = self.commands.get_mut(i) {
+                damage.regions.push(old.rect);
+                *old = cmd;
+            } else {
+                self.commands.push(cmd);
+            }
+        }
+        for (idx, cmd) in self.commands.drain(len..).enumerate() {
+            damage.regions.push(cmd.rect);
+            damage.rows.push(len + idx);
+        }
+        damage
+    }
     pub fn visible(&self, top: f32, height: f32) -> impl Iterator<Item = &Command> {
         self.commands.iter().filter(move |c| {
             top.is_finite()
@@ -79,4 +116,29 @@ mod tests {
         );
         assert!(list.visible(f32::NAN, 1.).next().is_none());
     }
+}
+
+#[test]
+fn repaint_matches_rebuild() {
+    let mut doc =
+        crate::parse("<style>.red{color:#f00}</style><p>giữ nguyên</p><div>cũ</div>").unwrap();
+    let div = doc.find("div").unwrap();
+    let text = doc.children(div).next().unwrap();
+    let mut current = build(&doc, 400.).unwrap();
+    assert!(doc.set_text(text, "tên mới"));
+    assert!(doc.set_attr(div, "class", "red"));
+    let expected = build(&doc, 400.).unwrap();
+    let old = current.commands[1].rect;
+    let damage = current.update(expected.clone());
+    assert_eq!(current, expected);
+    assert_eq!(damage.rows, vec![1]);
+    assert!(damage.regions.contains(&old));
+    let next = build(&doc, 270.).unwrap();
+    assert!(!current.update(next.clone()).regions.is_empty());
+    assert_eq!(current, next);
+    assert!(current.update(next).regions.is_empty());
+    assert!(doc.detach(div));
+    let removed = build(&doc, 270.).unwrap();
+    assert!(!current.update(removed.clone()).regions.is_empty());
+    assert_eq!(current, removed);
 }

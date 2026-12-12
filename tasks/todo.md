@@ -31,7 +31,7 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 - [ ] ★ **Checkpoint 3** — [bằng chứng](checkpoint-3.md), tiếp tục M-A
 
 ## Mốc chưa chia task
-- [ ] M-B Boa · M-C Chặn quảng cáo · M-D Cookie/Fetch/WebAuthn · M-E Media · M-F Chính sách tài nguyên · M-G Đóng gói
+- [ ] M-C Chặn quảng cáo · M-D Cookie/Fetch/WebAuthn · M-E Media · M-F Chính sách tài nguyên · M-G Đóng gói
 
 ## M-A — DOM, CSS, layout, paint
 
@@ -43,4 +43,18 @@ Mỗi task chạy cổng chuẩn ở đầu file. Kiểm thử engine bằng car
 - [x] **A4** Taffy và hộp block/flex/grid. Test kích thước, display:none và resize trên fixture. layout.rs, lib.rs, manifest và lock · M · dep A3
 - [x] **A5** Lệnh vẽ chữ, nền, viền và clip. Kiểm tra giới hạn hình học và thứ tự vẽ. paint.rs, layout.rs, fixture · M · dep A4
 - [x] **A6** Truyền viewport và lệnh vẽ có giới hạn qua IPC. Kiểm tra dữ liệu lỗi, cuộn và resize trên Slint. ipc, renderer.rs, main.rs, tests · M · dep A5
-- [ ] **A7** Cập nhật vùng đổi, so sánh kết quả với vẽ toàn phần sau sửa DOM/CSS và resize. paint.rs, layout.rs, tests · M · dep A6
+- [x] **A7** Cập nhật vùng đổi, so sánh kết quả với vẽ toàn phần sau sửa DOM/CSS và resize. paint.rs, layout.rs, tests · M · dep A6
+
+A7 đã so danh sách lệnh sau thay đổi với dựng lại toàn bộ. Chưa đo đối chiếu từng pixel, chưa xử lý đầy đủ inline, bảng, ảnh, CSS ngoài và trang báo thật. Xem [ảnh resize](../benchmarks/paint.png).
+
+## M-B — JavaScript và vòng đời tài liệu
+
+Chạy cổng chuẩn sau từng task. Dùng cargo test --locked -p otherwise-script cho B1–B4 và cargo test --locked -p otherwise --test renderer cho B5. Đối chiếu sau B2, B4 và B5.
+
+- [ ] **B1** Boa 0.22 với giới hạn vòng lặp, stack và đệ quy. Kiểm tra Unicode, ngoại lệ và ngắt script. crates/script, Cargo.toml, Cargo.lock · M · dep A7
+- [ ] **B2** Microtask hữu hạn, timer có hủy. Kiểm tra thứ tự Promise/timer và quá tải. script/src/jobs.rs, lib.rs · S · dep B1
+- [ ] **B3** Wrapper DOM theo tài liệu. Kiểm tra identity, text, thuộc tính, gỡ và gắn lại. script/src/dom.rs, engine/src/dom.rs, lib.rs · M · dep B2
+- [ ] **B4** Event listener và thu hồi tham chiếu. Kiểm tra removeEventListener, vòng tham chiếu và node có JS giữ. script/src/events.rs, dom.rs, tests · M · dep B3
+- [ ] **B5** Tích hợp renderer với IPC, deadline và giới hạn bộ nhớ. Kiểm tra timer khi đứng yên, điều hướng và kill. renderer.rs, winsandbox, tests · M · dep B4
+- [ ] **B6** Module cục bộ qua broker, kiểm thử test262 và WPT chọn lọc. Ghi revision và lỗi. script/src/modules.rs, tests và báo cáo · M · dep B5
+- [ ] **B7** Shadow DOM và custom elements, kiểm tra lifecycle và phân tách cây. Chia nhỏ sau B6.

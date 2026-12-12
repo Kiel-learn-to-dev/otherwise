@@ -149,6 +149,31 @@ impl Document {
             ..Default::default()
         })
     }
+    pub fn set_text(&mut self, h: Handle, value: &str) -> bool {
+        if !matches!(self.kind(h), Some(Kind::Text)) || value.len() > 65536 {
+            return false;
+        }
+        self.nodes[h.index].text = value.to_owned();
+        true
+    }
+    pub fn set_attr(&mut self, h: Handle, key: &str, value: &str) -> bool {
+        if self.name(h).is_none() || key.is_empty() || key.len() > 256 || value.len() > 65536 {
+            return false;
+        }
+        let attrs = &mut self.nodes[h.index].attrs;
+        if let Some(a) = attrs
+            .iter_mut()
+            .find(|a| a.name.ns == ns!() && &*a.name.local == key)
+        {
+            a.value = value.into();
+        } else {
+            attrs.push(html5ever::Attribute {
+                name: QualName::new(None, ns!(), key.into()),
+                value: value.into(),
+            });
+        }
+        true
+    }
     pub fn detach(&mut self, h: Handle) -> bool {
         if h.index == 0 || self.node(h).is_none() {
             return false;

@@ -108,7 +108,12 @@ impl Tab {
         };
         match r.layout(width) {
             Ok(None) => return false,
-            Ok(Some(frame)) => self.frame = Some(frame),
+            Ok(Some(frame)) => {
+                if let Some(previous) = self.frame.as_mut() {
+                    return !previous.update(frame).regions.is_empty();
+                }
+                self.frame = Some(frame);
+            }
             Err(_) => {
                 self.renderer = None;
                 self.frame = None;

@@ -182,7 +182,17 @@ fn display(ui: &Browser, tab: &otherwise::tabs::Tab) {
             .and_then(|c| c.fill)
             .unwrap_or(0xffffff),
     ));
-    ui.set_commands(items.as_slice().into());
+    use slint::Model;
+    let current = ui.get_commands();
+    if current.row_count() != items.len() {
+        ui.set_commands(std::rc::Rc::new(slint::VecModel::from(items)).into());
+    } else {
+        for (i, item) in items.into_iter().enumerate() {
+            if current.row_data(i).as_ref() != Some(&item) {
+                current.set_row_data(i, item);
+            }
+        }
+    }
     ui.set_canvas_height(tab.frame.as_ref().map_or(0., |f| f.height));
     ui.set_failed(matches!(
         tab.article,
