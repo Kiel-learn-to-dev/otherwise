@@ -34,25 +34,19 @@ pub fn worker() -> Result<(), Error> {
     let mut output = io::stdout().lock();
     receive(&mut input, doc, Kind::Hello)?;
     send(&mut output, doc, Kind::Ready, &[])?;
+    let allow = match receive(&mut input, doc, Kind::ScriptPolicy)?.as_slice() {
+        [0] => false,
+        [1] => true,
+        _ => return Err(Error::Permission),
+    };
     let source = receive(&mut input, doc, Kind::Parse)?;
-    let document =
-        engine::parse(std::str::from_utf8(&source).map_err(|_| Error::Size)?).ok_or(Error::Size)?;
-    let article = document.article();
-    let mut payload = Vec::new();
-    for value in [article.heading, article.paragraphs.join("\n\n")]
-        .into_iter()
-        .chain(article.links)
-    {
-        payload.extend((value.len() as u32).to_le_bytes());
-        payload.extend(value.as_bytes());
-    }
-    send(&mut output, doc, Kind::Article, &payload)?;
-    while let Ok(request) = receive(&mut input, doc, Kind::Viewport) {
-        let width = f32::from_le_bytes(request.try_into().map_err(|_| Error::Size)?);
-        let frame = engine::paint::build(&document, width).ok_or(Error::Size)?;
-        send(&mut output, doc, Kind::Frame, &crate::frame::encode(&frame))?;
-    }
-    Ok(())
+    drop(input);
+    drop(output);
+    crate::runtime::run(
+        doc,
+        std::str::from_utf8(&source).map_err(|_| Error::Size)?,
+        allow,
+    )
 }
 
 fn decode(mut bytes: &[u8]) -> Option<State> {
@@ -83,7 +77,7 @@ fn decode(mut bytes: &[u8]) -> Option<State> {
 }
 
 type Pipes = (PipeWriter, PipeReader);
-type LayoutResult = (Pipes, Option<engine::paint::List>);
+type LayoutResult = (Pipes, Option<(engine::paint::List, bool)>);
 pub struct Renderer {
     layout: Option<Receiver<LayoutResult>>,
     pipes: Option<Pipes>,
@@ -94,6 +88,7 @@ pub struct Renderer {
     pub address: Option<String>,
     active: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ready: bool,
+    pub timers: bool,
 }
 impl Renderer {
     pub fn launch(exe: &Path, doc: Document) -> io::Result<Self> {
@@ -113,6 +108,7 @@ impl Renderer {
             deadline: Instant::now() + Duration::from_secs(if address.is_some() { 32 } else { 5 }),
             result,
             ready: false,
+            timers: false,
             child,
         };
         let mut input = renderer
@@ -132,6 +128,7 @@ impl Renderer {
                 let mut exchange = || -> Result<State, Error> {
                     send(&mut input, doc, Kind::Hello, &[])?;
                     receive(&mut output, doc, Kind::Ready)?;
+                    let mut allow = false;
                     let html = if let Some(url) = address.as_deref() {
                         static BROKER: std::sync::OnceLock<otherwise_net::Broker> =
                             std::sync::OnceLock::new();
@@ -140,6 +137,7 @@ impl Renderer {
                             .get_while(url, || active.load(std::sync::atomic::Ordering::Acquire))
                         {
                             Ok(page) => {
+                                allow = page.allow_scripts;
                                 final_url = Some(page.address);
                                 page.html
                             }
@@ -148,6 +146,7 @@ impl Renderer {
                     } else {
                         super::RIVER.to_owned()
                     };
+                    send(&mut input, doc, Kind::ScriptPolicy, &[u8::from(allow)])?;
                     send(&mut input, doc, Kind::Parse, html.as_bytes())?;
                     decode(&receive(&mut output, doc, Kind::Article)?).ok_or(Error::Size)
                 };
@@ -163,7 +162,8 @@ impl Renderer {
                 Ok((pipes, frame)) => {
                     self.pipes = Some(pipes);
                     self.layout = None;
-                    let frame = frame.ok_or(io::ErrorKind::InvalidData)?;
+                    let (frame, timers) = frame.ok_or(io::ErrorKind::InvalidData)?;
+                    self.timers = timers;
                     if frame.width == width {
                         return Ok(Some(frame));
                     }
@@ -183,7 +183,13 @@ impl Renderer {
                 let frame = send(&mut input, doc, Kind::Viewport, &width.to_le_bytes())
                     .and_then(|_| receive(&mut output, doc, Kind::Frame))
                     .ok()
-                    .and_then(|bytes| crate::frame::decode(&bytes, width));
+                    .and_then(|bytes| {
+                        let (&flag, body) = bytes.split_first()?;
+                        if flag > 1 {
+                            return None;
+                        }
+                        Some((crate::frame::decode(body, width)?, flag == 1))
+                    });
                 let _ = tx.try_send(((input, output), frame));
             })?;
         self.deadline = Instant::now() + Duration::from_secs(5);

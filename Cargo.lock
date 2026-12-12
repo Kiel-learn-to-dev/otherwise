@@ -3340,6 +3340,7 @@ dependencies = [
  "engine",
  "ipc",
  "otherwise-net",
+ "otherwise-script",
  "slint",
  "winsandbox",
 ]

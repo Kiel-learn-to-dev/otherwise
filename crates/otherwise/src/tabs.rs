@@ -98,7 +98,8 @@ impl Tab {
     pub fn update_layout(&mut self, width: f32) -> bool {
         if !matches!(self.page, Page::Local(_))
             || !matches!(self.article, Some(State::Ready(..)))
-            || self.frame.as_ref().is_some_and(|f| f.width == width)
+            || (self.frame.as_ref().is_some_and(|f| f.width == width)
+                && !self.renderer.as_ref().is_some_and(|r| r.timers))
             || !(1. ..=16384.).contains(&width)
         {
             return false;

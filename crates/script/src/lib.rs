@@ -13,6 +13,7 @@ impl Realm {
         let jobs = Rc::new(jobs::Jobs::default());
         let mut cx = Context::builder()
             .can_block(false)
+            .module_loader(Rc::new(boa_engine::module::MapModuleLoader::new()))
             .job_executor(jobs.clone())
             .build()?;
         jobs::install(&mut cx, jobs.clone())?;

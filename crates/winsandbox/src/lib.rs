@@ -178,7 +178,9 @@ pub fn launch(exe: &Path, args: &str) -> io::Result<Process> {
         }
         let job = OwnedHandle::from_raw_handle(raw);
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit = 256 * 1024 * 1024;
         check(SetInformationJobObject(
             raw,
             JobObjectExtendedLimitInformation,

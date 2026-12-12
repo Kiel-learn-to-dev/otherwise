@@ -70,3 +70,61 @@ fn no_sandbox_no_fetch() {
         std::io::ErrorKind::WouldBlock
     );
 }
+
+fn scripted(policy: &'static str, script: &'static str) -> Tab {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        for line in BufReader::new(&stream).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        let body = format!("<h1>Thử</h1><p id='msg'>ban đầu</p><script>{script}</script>");
+        write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n{policy}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+    });
+    let mut tab = Tab::default();
+    tab.navigate(&format!("http://{addr}/"));
+    load(&mut tab);
+    server.join().unwrap();
+    tab
+}
+#[test]
+fn promises_and_timer_repaint_without_resize() {
+    let mut tab = scripted(
+        "",
+        "const n=document.getElementById('msg'); Promise.resolve().then(()=>n.textContent='xong');setTimeout(()=>n.textContent='hẹn giờ',400)",
+    );
+    assert_eq!(otherwise::content(&tab).1, "xong");
+    let start = Instant::now();
+    loop {
+        tab.update_layout(420.);
+        if tab
+            .frame
+            .as_ref()
+            .is_some_and(|f| f.commands.iter().any(|c| c.text == "hẹn giờ"))
+        {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(25));
+    }
+    tab.navigate("about:blank");
+    assert!(tab.frame.is_none());
+}
+#[test]
+fn restrictive_csp_blocks_scripts() {
+    let tab = scripted(
+        "Content-Security-Policy: script-src 'none'\r\n",
+        "document.getElementById('msg').textContent='sai'",
+    );
+    assert_eq!(otherwise::content(&tab).1, "ban đầu");
+}
+#[test]
+fn runaway_script_fails_only_its_tab() {
+    let tab = scripted("", "while(true){}");
+    assert!(matches!(tab.article, Some(State::Failed)));
+    let good = scripted("", "document.getElementById('msg').textContent='đọc được'");
+    assert_eq!(otherwise::content(&good).1, "đọc được");
+}

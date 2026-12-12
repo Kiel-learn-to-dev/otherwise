@@ -113,3 +113,4 @@ fn identity_survives_index_change_and_reload_invalidates_reply() {
     assert_ne!(tabs.current().document().tab, first.tab);
 }
 mod frame;
+mod runtime;

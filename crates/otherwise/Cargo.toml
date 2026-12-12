@@ -11,3 +11,4 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "com
 ipc = { path = "../ipc" }
 winsandbox = { path = "../winsandbox" }
 otherwise-net = { path = "../net" }
+otherwise-script = { path = "../script" }

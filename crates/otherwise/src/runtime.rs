@@ -1,0 +1,142 @@
+//! Document runtime owned exclusively by the sandboxed renderer thread.
+use engine::dom::Document;
+use ipc::{Document as Identity, Error, Kind, receive, send};
+use otherwise_script::Realm;
+use std::{io, sync::mpsc::RecvTimeoutError, time::Instant};
+
+enum Runtime {
+    Static(Document),
+    Script(Box<Realm>),
+}
+impl Runtime {
+    fn start(document: Document, allow: bool) -> Result<Self, Error> {
+        if !allow {
+            return Ok(Self::Static(document));
+        }
+        let mut stack = vec![document.root()];
+        let mut scripts = vec![];
+        while let Some(node) = stack.pop() {
+            if let Some(name) = document.name(node) {
+                match &*name.local {
+                    "meta"
+                        if document.attr(node, "http-equiv").is_some_and(|v| {
+                            v.trim().eq_ignore_ascii_case("content-security-policy")
+                        }) =>
+                    {
+                        return Ok(Self::Static(document));
+                    }
+                    "script"
+                        if document.attr(node, "src").is_none()
+                            && matches!(
+                                document.attr(node, "type").unwrap_or("").trim(),
+                                "" | "text/javascript" | "application/javascript"
+                            ) =>
+                    {
+                        scripts.push(
+                            document
+                                .children(node)
+                                .filter_map(|c| document.text(c))
+                                .collect::<String>(),
+                        );
+                        if scripts.len() > 64 {
+                            return Err(Error::Size);
+                        }
+                    }
+                    "template" | "noscript" => continue,
+                    _ => {}
+                }
+            }
+            let children = document.children(node).collect::<Vec<_>>();
+            stack.extend(children.into_iter().rev());
+        }
+        if scripts.is_empty() {
+            return Ok(Self::Static(document));
+        }
+        let mut realm = Realm::new().map_err(|_| Error::Size)?;
+        realm.attach(document).map_err(|_| Error::Size)?;
+        for source in scripts {
+            realm.eval(&source).map_err(|_| Error::Size)?;
+        }
+        realm
+            .eval("document.dispatchEvent(new Event('DOMContentLoaded'))")
+            .map_err(|_| Error::Size)?;
+        Ok(Self::Script(Box::new(realm)))
+    }
+    fn read<T>(&self, f: impl FnOnce(&Document) -> T) -> Result<T, Error> {
+        match self {
+            Self::Static(d) => Ok(f(d)),
+            Self::Script(r) => Ok(f(&*r.document().ok_or(Error::Owner)?)),
+        }
+    }
+    fn deadline(&self) -> Option<Instant> {
+        match self {
+            Self::Static(_) => None,
+            Self::Script(r) => r.next_timer(),
+        }
+    }
+}
+
+pub fn run(id: Identity, source: &str, allow: bool) -> Result<(), Error> {
+    let mut runtime = Runtime::start(engine::parse(source).ok_or(Error::Size)?, allow)?;
+    let mut article = runtime.read(Document::article)?;
+    if article.heading.is_empty() {
+        article.heading = "Trang cục bộ".into();
+    }
+    if article.paragraphs.is_empty() {
+        article.paragraphs.push(" ".into());
+    }
+    let mut payload = Vec::new();
+    for field in [article.heading, article.paragraphs.join("\n\n")]
+        .into_iter()
+        .chain(article.links)
+    {
+        payload.extend((field.len() as u32).to_le_bytes());
+        payload.extend(field.as_bytes());
+    }
+    let mut output = io::stdout().lock();
+    send(&mut output, id, Kind::Article, &payload)?;
+    let (tx, rx) = ipc::queue();
+    std::thread::Builder::new()
+        .name("viewport".into())
+        .spawn(move || {
+            let mut input = io::stdin().lock();
+            while let Ok(bytes) = receive(&mut input, id, Kind::Viewport) {
+                let Ok(raw) = bytes.try_into() else {
+                    break;
+                };
+                if tx.send(f32::from_le_bytes(raw)).is_err() {
+                    break;
+                }
+            }
+        })?;
+    let mut runs = 0;
+    loop {
+        let width = if let Some(at) = runtime.deadline() {
+            match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(w) => w,
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Runtime::Script(r) = &mut runtime {
+                        runs += 1;
+                        if runs > 4096 {
+                            return Err(Error::Size);
+                        }
+                        r.tick(Instant::now()).map_err(|_| Error::Size)?;
+                    }
+                    continue;
+                }
+            }
+        } else if let Ok(w) = rx.recv() {
+            w
+        } else {
+            break;
+        };
+        let list = runtime
+            .read(|doc| engine::paint::build(doc, width))?
+            .ok_or(Error::Size)?;
+        let mut bytes = vec![u8::from(runtime.deadline().is_some())];
+        bytes.extend(crate::frame::encode(&list));
+        send(&mut output, id, Kind::Frame, &bytes)?;
+    }
+    Ok(())
+}

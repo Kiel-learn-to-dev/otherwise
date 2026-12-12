@@ -14,6 +14,7 @@ pub enum Error {
 pub struct Page {
     pub address: String,
     pub html: String,
+    pub allow_scripts: bool,
 }
 impl std::fmt::Debug for Page {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -103,6 +104,16 @@ impl Broker {
                     url = target;
                 }
                 200 => {
+                    let allow_scripts = !response.headers().contains_key("content-security-policy")
+                        && response
+                            .headers()
+                            .get("content-type")
+                            .and_then(|v| v.to_str().ok())
+                            .is_some_and(|v| {
+                                v.split(';').next().is_some_and(|mime| {
+                                    mime.trim().eq_ignore_ascii_case("text/html")
+                                })
+                            });
                     let bytes = response
                         .body_mut()
                         .with_config()
@@ -111,6 +122,7 @@ impl Broker {
                         .map_err(|_| Error::Body)?;
                     return Ok(Page {
                         address: url.into(),
+                        allow_scripts,
                         html: String::from_utf8(bytes).map_err(|_| Error::Body)?,
                     });
                 }

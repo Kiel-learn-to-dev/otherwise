@@ -20,6 +20,7 @@ pub enum Kind {
     Article,
     Viewport,
     Frame,
+    ScriptPolicy,
 }
 
 impl Kind {
@@ -27,6 +28,7 @@ impl Kind {
         let limit = match self {
             Self::Hello | Self::Ready => 0,
             Self::Parse => 65536,
+            Self::ScriptPolicy => 1,
             Self::Viewport => 4,
             Self::Article | Self::Frame => 262144,
         };
