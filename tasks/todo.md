@@ -105,7 +105,7 @@ Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Ch
 ### M-F · Chính sách tài nguyên và đo RAM (TAB-01, PERF-01)
 
 - [x] **F1** Chính sách tài nguyên tự động: không thu hồi theo thời gian, bảo vệ tab đang mở, phát media, form chưa lưu, I/O và trạng thái chưa rõ. policy, tabs, tests · M · dep E3
-- [ ] **F2** Kịch bản đo RAM toàn cây tiến trình (`WorkingSetPrivate` và `PrivateBytes`) và báo cáo cơ sở M-F. benchmarks/matrix.ps1, report-mf.md · S · dep F1
+- [x] **F2** Kịch bản đo RAM toàn cây tiến trình (`WorkingSetPrivate` và `PrivateBytes`) và báo cáo cơ sở M-F. benchmarks/matrix.ps1, report-mf.md · S · dep F1
 
 ### M-G · Đóng gói và nghiệm thu cuối (SPEC §5.3)
 
