@@ -27,6 +27,8 @@ pub(crate) struct Node {
     pub name: Option<QualName>,
     pub text: String,
     pub attrs: Vec<html5ever::Attribute>,
+    pub(crate) shadow: Option<usize>,
+    pub(crate) host: Option<usize>,
     pub parent: Option<usize>,
     pub children: Vec<usize>,
     pub template: Option<usize>,
@@ -110,6 +112,54 @@ impl Document {
     pub fn root(&self) -> Handle {
         self.handle(0)
     }
+    pub fn attach_shadow(&mut self, h: Handle) -> Option<Handle> {
+        let name = &*self.name(h)?.local;
+        if self.node(h)?.shadow.is_some()
+            || !(name.contains('-')
+                || matches!(
+                    name,
+                    "article"
+                        | "aside"
+                        | "blockquote"
+                        | "body"
+                        | "div"
+                        | "footer"
+                        | "h1"
+                        | "h2"
+                        | "h3"
+                        | "h4"
+                        | "h5"
+                        | "h6"
+                        | "header"
+                        | "main"
+                        | "nav"
+                        | "p"
+                        | "section"
+                        | "span"
+                ))
+        {
+            return None;
+        }
+        let root = self.alloc(Node {
+            kind: Kind::Fragment,
+            host: Some(h.index),
+            ..Default::default()
+        });
+        self.nodes[h.index].shadow = Some(root.index);
+        Some(root)
+    }
+    pub fn shadow(&self, h: Handle) -> Option<Handle> {
+        Some(self.handle(self.node(h)?.shadow?))
+    }
+    pub fn host(&self, h: Handle) -> Option<Handle> {
+        Some(self.handle(self.node(h)?.host?))
+    }
+    pub fn release_shadow(&mut self, h: Handle) {
+        if let Some(root) = self.shadow(h) {
+            self.nodes[root.index].host = None;
+            self.nodes[h.index].shadow = None;
+        }
+    }
     pub fn parent(&self, h: Handle) -> Option<Handle> {
         Some(self.handle(self.node(h)?.parent?))
     }
@@ -188,7 +238,7 @@ impl Document {
             || self.node(child).is_none()
             || child.index == 0
             || matches!(self.kind(child), Some(Kind::Fragment))
-            || (parent.index != 0 && self.name(parent).is_none())
+            || (parent.index != 0 && self.name(parent).is_none() && self.host(parent).is_none())
         {
             return false;
         }
@@ -197,7 +247,7 @@ impl Document {
             if a == child {
                 return false;
             }
-            ancestor = self.parent(a);
+            ancestor = self.parent(a).or_else(|| self.host(a));
         }
         self.detach(child);
         self.nodes[child.index].parent = Some(parent.index);
@@ -210,6 +260,8 @@ impl Document {
         };
         if h.index == 0
             || node.parent.is_some()
+            || node.host.is_some()
+            || node.shadow.is_some()
             || !node.children.is_empty()
             || node.template.is_some()
             || self.nodes.iter().any(|n| n.template == Some(h.index))

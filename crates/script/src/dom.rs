@@ -84,6 +84,7 @@ impl Realm {
             .collect();
         for h in &dead {
             b.doc.detach(*h);
+            b.doc.release_shadow(*h);
         }
         let mut released = 0;
         for h in dead {
@@ -143,6 +144,7 @@ fn call(_: &JsValue, args: &[JsValue], cx: &mut Context) -> JsResult<JsValue> {
                 Some(Kind::Element) => 1,
                 Some(Kind::Text) => 3,
                 Some(Kind::Document) => 9,
+                Some(Kind::Fragment) => 11,
                 _ => 8,
             }
             .into());
@@ -152,6 +154,13 @@ fn call(_: &JsValue, args: &[JsValue], cx: &mut Context) -> JsResult<JsValue> {
     }
     b.version = b.version.checked_add(1).ok_or_else(invalid)?;
     match op.as_str() {
+        "shadow" => {
+            if b.handles.len() >= 16384 {
+                return Err(invalid());
+            }
+            let root = b.doc.attach_shadow(h).ok_or_else(invalid)?;
+            return Ok(b.register(root)?.into());
+        }
         "append" => {
             let child = b.handle(id(2)?)?;
             if !b.doc.append(h, child) {
@@ -220,4 +229,16 @@ mod tests {
         assert_eq!(r.document().unwrap().article().paragraphs, ["Sông"]);
         assert!(r.attach(engine::parse("<p>other").unwrap()).is_err());
     }
+}
+
+#[test]
+fn shadow_boundaries() {
+    let mut r = Realm::new().unwrap();
+    r.attach(engine::parse("<div><p>light</p></div>").unwrap())
+        .unwrap();
+    r.eval("const host=document.querySelector('div'), root=host.attachShadow({mode:'closed'}), inner=root.appendChild(document.createElement('span')); if(root.host!==host || host.shadowRoot!==null || root.parentNode!==null || root.nodeType!==11 || document.querySelector('span') || inner.getRootNode()!==root || inner.getRootNode({composed:true})!==document || host.textContent!=='light') throw Error('boundary')").unwrap();
+    assert!(r.eval("root.appendChild(host)").is_err());
+    assert!(r.eval("host.attachShadow({mode:'open'})").is_err());
+    r.eval("(()=>{const h=document.createElement('div'), s=h.attachShadow({mode:'open'}); if(h.shadowRoot!==s)throw Error(); s.addEventListener('x',()=>h)})()").unwrap();
+    assert_eq!(r.collect_detached().unwrap(), 2);
 }

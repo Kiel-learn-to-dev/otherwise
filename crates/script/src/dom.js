@@ -2,6 +2,7 @@
   delete globalThis.__dom;
   const ids = new WeakMap(), parents = new WeakMap(), children = new WeakMap();
   const key = {};
+  const roots=new WeakMap(), hosts=new WeakMap(), modes=new WeakMap();
   const weak = [], deref = Function.prototype.call.bind(WeakRef.prototype.deref);
   const listeners = new WeakMap();
   class Event {
@@ -58,6 +59,26 @@
       ids.set(this, id);
       weak[id] = new WeakRef(this);
       children.set(this, []);
+    }
+    attachShadow({mode}) {
+      if (mode !== "open" && mode !== "closed") throw new TypeError("Invalid mode");
+      const root = new ShadowRoot(key, op("shadow", ids.get(this)));
+      roots.set(this,root);
+      hosts.set(root,this);
+      modes.set(root,mode);
+      return root;
+    }
+    get shadowRoot() {
+      const root = roots.get(this);
+      return modes.get(root) === "open" ? root : null;
+    }
+    getRootNode(options) {
+      let node=this;
+      while (true) {
+        const parent=parents.get(node) ?? (options?.composed && hosts.get(node));
+        if (!parent) return node;
+        node=parent;
+      }
     }
     get nodeType() { return op("type", ids.get(this)); }
     get localName() { return op("tag", ids.get(this)); }
@@ -121,6 +142,10 @@
     }
     return null;
   }
+  class ShadowRoot extends Node {
+    get host() { return hosts.get(this); }
+    get mode() { return modes.get(this); }
+  }
   class Document extends Node {
     get body() { return this.querySelector("body"); }
     get documentElement() { return this.querySelector("html"); }
@@ -139,7 +164,7 @@
       stack.push(node);
     }
   }
-  Object.assign(globalThis, {document, Node, Document, Event, EventTarget});
+  Object.assign(globalThis, {document, Node, ShadowRoot, Document, Event, EventTarget});
   listeners.set(globalThis, []);
   for(const name of ["addEventListener","removeEventListener","dispatchEvent"]) {
     globalThis[name] = EventTarget.prototype[name].bind(globalThis);

@@ -57,7 +57,7 @@ Chạy cổng chuẩn sau từng task. Dùng cargo test --locked -p otherwise-sc
 - [x] **B4** Event listener và thu hồi tham chiếu. Kiểm tra removeEventListener, vòng tham chiếu và node có JS giữ. script/src/events.rs, dom.rs, tests · M · dep B3
 - [x] **B5** Tích hợp renderer với IPC, deadline và giới hạn bộ nhớ. Kiểm tra timer khi đứng yên, điều hướng và kill. renderer.rs, winsandbox, tests · M · dep B4
 - [x] **B6** Module cục bộ qua broker, kiểm thử test262 và WPT chọn lọc. Ghi revision và lỗi. script/src/modules.rs, tests và báo cáo · M · dep B5
-- [ ] **B7a** Cây shadow open/closed, identity, query, GC và chống chu trình. engine/dom.rs, script/dom.rs, dom.js · M · dep B6
+- [x] **B7a** Cây shadow open/closed, identity, query, GC và chống chu trình. engine/dom.rs, script/dom.rs, dom.js · M · dep B6
 - [ ] **B7b** Layout theo slot, fallback và CSS theo root. engine/style.rs, layout.rs, dom.rs · M · dep B7a
 - [ ] **B7c** Capture, composedPath và ẩn target trong closed root. script/dom.js, tests · M · dep B7b
 - [ ] **B7d** HTMLElement, registry và upgrade giữ identity. script/dom.js, tests · M · dep B7c
