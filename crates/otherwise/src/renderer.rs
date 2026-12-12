@@ -167,7 +167,8 @@ impl Renderer {
                         }
                         let access = authority.as_ref().ok_or(Error::Permission)?;
                         let base = access.base(doc)?;
-                        let path = std::str::from_utf8(&request).map_err(|_| Error::Permission)?;
+                        let path = std::str::from_utf8(ipc::numbered(&request, i + 1)?)
+                            .map_err(|_| Error::Permission)?;
                         let source = BROKER
                             .get()
                             .ok_or(Error::Permission)?
@@ -176,7 +177,13 @@ impl Renderer {
                             })
                             .map_err(|_| Error::Permission)?;
                         access.origin(doc)?;
-                        send(&mut input, doc, Kind::ModuleSource, source.as_bytes())?;
+                        ipc::send_numbered(
+                            &mut input,
+                            doc,
+                            Kind::ModuleSource,
+                            i + 1,
+                            source.as_bytes(),
+                        )?;
                     }
                     Err(Error::Size)
                 };

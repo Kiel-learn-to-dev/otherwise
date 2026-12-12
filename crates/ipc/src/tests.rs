@@ -83,3 +83,30 @@ fn unknown_version_and_opcode() {
     p[4] = 255;
     assert_eq!(read(&p), Err(Error::Permission));
 }
+
+#[test]
+fn multiplexed_reply() {
+    let mut stream = vec![];
+    send(&mut stream, DOC, Kind::Viewport, &400f32.to_le_bytes()).unwrap();
+    send_numbered(&mut stream, DOC, Kind::ModuleSource, 1, b"script").unwrap();
+    let mut cursor = stream.as_slice();
+    let allowed = [Kind::Viewport, Kind::ModuleSource];
+    let (kind, bytes) = receive_allowed(&mut cursor, DOC, &allowed).unwrap();
+    assert_eq!(
+        (kind, bytes),
+        (Kind::Viewport, 400f32.to_le_bytes().to_vec())
+    );
+    let (kind, data) = receive_allowed(&mut cursor, DOC, &allowed).unwrap();
+    assert_eq!(kind, Kind::ModuleSource);
+    assert_eq!(numbered(&data, 1).unwrap(), b"script");
+    assert_eq!(numbered(&data, 2), Err(Error::Stale));
+    assert_eq!(numbered(&[], 1), Err(Error::Truncated));
+    assert_eq!(
+        send_numbered(&mut vec![], DOC, Kind::ModuleRequest, 1, &[0; 2049]),
+        Err(Error::Size)
+    );
+    assert_eq!(
+        receive_allowed(&mut &stream[..], DOC, &[Kind::ModuleSource]),
+        Err(Error::Permission)
+    );
+}

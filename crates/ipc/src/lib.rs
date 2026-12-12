@@ -30,8 +30,9 @@ impl Kind {
     fn check(self, len: usize) -> Result<(), Error> {
         let limit = match self {
             Self::Hello | Self::Ready => 0,
-            Self::Parse | Self::ModuleSource => 65536,
-            Self::ModuleRequest => 2048,
+            Self::Parse => 65536,
+            Self::ModuleSource => 65540,
+            Self::ModuleRequest => 2052,
             Self::ScriptPolicy => 1,
             Self::Viewport => 4,
             Self::Article | Self::Frame | Self::Cosmetics => 262144,
@@ -91,12 +92,42 @@ fn field<const N: usize>(r: &mut impl Read) -> Result<[u8; N], Error> {
 /// The caller grants exactly one operation for this connection and protocol step.
 /// A failed check invalidates the stream. Never attempt to resynchronize it.
 pub fn receive(r: &mut impl Read, doc: Document, allowed: Kind) -> Result<Vec<u8>, Error> {
+    Ok(receive_allowed(r, doc, &[allowed])?.1)
+}
+
+pub fn send_numbered(
+    w: &mut impl Write,
+    doc: Document,
+    kind: Kind,
+    sequence: u32,
+    payload: &[u8],
+) -> Result<(), Error> {
+    kind.check(payload.len().checked_add(4).ok_or(Error::Size)?)?;
+    let mut data = sequence.to_le_bytes().to_vec();
+    data.extend(payload);
+    send(w, doc, kind, &data)
+}
+pub fn numbered(data: &[u8], expected: u32) -> Result<&[u8], Error> {
+    let (seq, body) = data.split_first_chunk::<4>().ok_or(Error::Truncated)?;
+    if u32::from_le_bytes(*seq) != expected {
+        return Err(Error::Stale);
+    }
+    Ok(body)
+}
+pub fn receive_allowed(
+    r: &mut impl Read,
+    doc: Document,
+    allowed: &[Kind],
+) -> Result<(Kind, Vec<u8>), Error> {
     if field::<4>(r)? != *MAGIC {
         return Err(Error::Version);
     }
-    if field::<1>(r)?[0] != allowed as u8 {
-        return Err(Error::Permission);
-    }
+    let tag = field::<1>(r)?[0];
+    let allowed = allowed
+        .iter()
+        .copied()
+        .find(|&kind| kind as u8 == tag)
+        .ok_or(Error::Permission)?;
     if u64::from_le_bytes(field(r)?) != doc.tab || u64::from_le_bytes(field(r)?) != doc.id {
         return Err(Error::Owner);
     }
@@ -107,5 +138,5 @@ pub fn receive(r: &mut impl Read, doc: Document, allowed: Kind) -> Result<Vec<u8
     allowed.check(len)?;
     let mut data = vec![0; len];
     r.read_exact(&mut data)?;
-    Ok(data)
+    Ok((allowed, data))
 }

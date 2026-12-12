@@ -1,6 +1,6 @@
 //! Document runtime owned exclusively by the sandboxed renderer thread.
 use engine::dom::Document;
-use ipc::{Document as Identity, Error, Kind, receive, send};
+use ipc::{Document as Identity, Error, Kind, send};
 use otherwise_script::Realm;
 use std::{io, sync::mpsc::RecvTimeoutError, time::Instant};
 
@@ -9,7 +9,12 @@ enum Runtime {
     Script(Box<Realm>),
 }
 impl Runtime {
-    fn start(document: Document, allow: bool, id: Identity) -> Result<Self, Error> {
+    fn start(
+        document: Document,
+        allow: bool,
+        id: Identity,
+        replies: std::sync::mpsc::Receiver<Vec<u8>>,
+    ) -> Result<Self, Error> {
         if !allow {
             return Ok(Self::Static(document));
         }
@@ -55,15 +60,24 @@ impl Runtime {
         if scripts.is_empty() {
             return Ok(Self::Static(document));
         }
+        let sequence = std::cell::Cell::new(0u32);
         let mut realm = Realm::with_modules(move |path| {
-            send(
+            let next = sequence.get().checked_add(1)?;
+            sequence.set(next);
+            ipc::send_numbered(
                 &mut io::stdout().lock(),
                 id,
                 Kind::ModuleRequest,
+                next,
                 path.as_bytes(),
             )
             .ok()?;
-            String::from_utf8(receive(&mut io::stdin().lock(), id, Kind::ModuleSource).ok()?).ok()
+            let bytes = replies
+                .recv_timeout(std::time::Duration::from_secs(6))
+                .ok()?;
+            std::str::from_utf8(ipc::numbered(&bytes, next).ok()?)
+                .ok()
+                .map(String::from)
         })
         .map_err(|_| Error::Size)?;
         realm.attach(document).map_err(|_| Error::Size)?;
@@ -98,7 +112,32 @@ impl Runtime {
 pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(), Error> {
     let mut doc = engine::parse(source).ok_or(Error::Size)?;
     doc.set_cosmetics(cosmetics);
-    let mut runtime = Runtime::start(doc, allow, id)?;
+    let (tx, rx) = ipc::queue();
+    let (responses, replies) = ipc::queue();
+    std::thread::Builder::new()
+        .name("renderer-input".into())
+        .spawn(move || {
+            let mut input = io::stdin().lock();
+            while let Ok((kind, bytes)) =
+                ipc::receive_allowed(&mut input, id, &[Kind::Viewport, Kind::ModuleSource])
+            {
+                match kind {
+                    Kind::Viewport => {
+                        let Ok(raw) = bytes.try_into() else { break };
+                        if tx.try_send(f32::from_le_bytes(raw)).is_err() {
+                            break;
+                        }
+                    }
+                    Kind::ModuleSource => {
+                        if responses.try_send(bytes).is_err() {
+                            break;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+        })?;
+    let mut runtime = Runtime::start(doc, allow, id, replies)?;
     send(&mut io::stdout().lock(), id, Kind::ModuleRequest, &[])?;
     let mut article = runtime.read(Document::article)?;
     if article.heading.is_empty() {
@@ -117,20 +156,6 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
     }
     let mut output = io::stdout().lock();
     send(&mut output, id, Kind::Article, &payload)?;
-    let (tx, rx) = ipc::queue();
-    std::thread::Builder::new()
-        .name("viewport".into())
-        .spawn(move || {
-            let mut input = io::stdin().lock();
-            while let Ok(bytes) = receive(&mut input, id, Kind::Viewport) {
-                let Ok(raw) = bytes.try_into() else {
-                    break;
-                };
-                if tx.send(f32::from_le_bytes(raw)).is_err() {
-                    break;
-                }
-            }
-        })?;
     let mut runs = 0;
     loop {
         let width = if let Some(at) = runtime.deadline() {
