@@ -57,7 +57,7 @@ impl Drop for Attributes {
 }
 pub struct Process {
     process: OwnedHandle,
-    _job: OwnedHandle,
+    job: Option<OwnedHandle>,
     _profile: Profile,
     pub stdin: Option<PipeWriter>,
     pub stdout: Option<PipeReader>,
@@ -92,6 +92,7 @@ impl Process {
 }
 impl Drop for Process {
     fn drop(&mut self) {
+        drop(self.job.take());
         self.stop();
     }
 }
@@ -298,14 +299,47 @@ pub fn launch(exe: &Path, args: &str) -> io::Result<Process> {
         let child = Process {
             process,
             _profile: profile,
-            _job: job,
+            job: Some(job),
             stdin: Some(stdin),
             stdout: Some(stdout),
         };
         check_token(&child.process)?;
+        let mut policy_bits = 0u32;
+        check(GetProcessMitigationPolicy(
+            child.process.as_raw_handle(),
+            ProcessChildProcessPolicy,
+            (&raw mut policy_bits).cast(),
+            size_of_val(&policy_bits),
+        ))?;
+        if policy_bits & 1 == 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         if ResumeThread(thread.as_raw_handle()) == u32::MAX {
             return Err(io::Error::last_os_error());
         }
         Ok(child)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "run as child of job_lifetime"]
+    fn waiting_worker() {
+        use std::io::Read;
+        let mut marker = [0; 1];
+        let _ = std::io::stdin().read_exact(&mut marker);
+    }
+    #[test]
+    fn job_lifetime() {
+        let mut p = launch(
+            &std::env::current_exe().unwrap(),
+            "--ignored --exact tests::waiting_worker",
+        )
+        .unwrap();
+        assert_eq!(p.wait(Duration::from_millis(150)).unwrap(), None);
+        drop(p.job.take());
+        assert!(p.wait(Duration::from_secs(3)).unwrap().is_some());
     }
 }
