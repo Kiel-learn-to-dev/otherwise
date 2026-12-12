@@ -37,8 +37,8 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 
 Mỗi task chạy cổng chuẩn ở đầu file. Kiểm thử engine bằng cargo test --locked -p engine, kiểm thử giao diện bằng cargo run --locked -p otherwise. Đối chiếu sau A2, A4, A6.
 
-- [ ] **A1** Lưu node theo tài liệu, slot và thế hệ. Test detach, gắn lại, chu trình, tái dùng slot và handle khác tài liệu. dom.rs, lib.rs · S · dep T12c
-- [ ] **A2** TreeSink trả Document, giữ adapter Article. Test thuộc tính, namespace, template, bảng sai cấu trúc và Unicode. tree.rs, dom.rs, lib.rs · M · dep A1
+- [x] **A1** Lưu node theo tài liệu, slot và thế hệ. Test detach, gắn lại, chu trình, tái dùng slot và handle khác tài liệu. dom.rs, lib.rs · S · dep T12c
+- [x] **A2** TreeSink trả Document, giữ adapter Article. Test thuộc tính, namespace, template, bảng sai cấu trúc và Unicode. tree.rs, dom.rs, lib.rs · M · dep A1
 - [ ] **A3** Cascade CSS. Test ưu tiên, kế thừa, !important và lỗi khai báo. style.rs, lib.rs, manifest và lock · M · dep A2
 - [ ] **A4** Taffy và hộp block/flex/grid. Test kích thước, display:none và resize trên fixture. layout.rs, lib.rs, manifest và lock · M · dep A3
 - [ ] **A5** Lệnh vẽ chữ, nền, viền và clip. Kiểm tra giới hạn hình học và thứ tự vẽ. paint.rs, layout.rs, fixture · M · dep A4

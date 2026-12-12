@@ -11,10 +11,22 @@ pub struct Handle {
 }
 
 #[derive(Default)]
+pub enum Kind {
+    #[default]
+    Text,
+    Document,
+    Fragment,
+    Element,
+    Comment,
+    Processing(String),
+    Doctype(Box<(String, String, String)>),
+}
+#[derive(Default)]
 pub(crate) struct Node {
+    pub kind: Kind,
     pub name: Option<QualName>,
     pub text: String,
-    pub href: Option<String>,
+    pub attrs: Vec<html5ever::Attribute>,
     pub parent: Option<usize>,
     pub children: Vec<usize>,
     pub template: Option<usize>,
@@ -26,6 +38,7 @@ pub struct Document {
     id: u64,
     pub(crate) nodes: Vec<Node>,
     free: Vec<usize>,
+    pub quirks: html5ever::tree_builder::QuirksMode,
 }
 impl Default for Document {
     fn default() -> Self {
@@ -34,7 +47,10 @@ impl Default for Document {
 }
 impl Document {
     pub fn new() -> Self {
-        Self::from_nodes(vec![Node::default()])
+        Self::from_nodes(vec![Node {
+            kind: Kind::Document,
+            ..Default::default()
+        }])
     }
     pub(crate) fn from_nodes(nodes: Vec<Node>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -44,6 +60,7 @@ impl Document {
         Self {
             id,
             nodes,
+            quirks: html5ever::tree_builder::QuirksMode::NoQuirks,
             free: vec![],
         }
     }
@@ -57,6 +74,38 @@ impl Document {
     pub(crate) fn node(&self, h: Handle) -> Option<&Node> {
         let node = self.nodes.get(h.index)?;
         (h.document == self.id && !node.vacant && h.generation == node.generation).then_some(node)
+    }
+    pub fn kind(&self, h: Handle) -> Option<&Kind> {
+        Some(&self.node(h)?.kind)
+    }
+    pub fn attr(&self, h: Handle, key: &str) -> Option<&str> {
+        self.node(h)?
+            .attrs
+            .iter()
+            .find(|a| a.name.ns == ns!() && &*a.name.local == key)
+            .map(|a| &*a.value)
+    }
+    pub fn template(&self, h: Handle) -> Option<Handle> {
+        Some(self.handle(self.node(h)?.template?))
+    }
+    pub fn find(&self, tag: &str) -> Option<Handle> {
+        let mut stack = vec![self.root()];
+        while let Some(h) = stack.pop() {
+            if self.name(h).is_some_and(|name| &*name.local == tag) {
+                return Some(h);
+            }
+            stack.extend(
+                self.nodes[h.index]
+                    .children
+                    .iter()
+                    .rev()
+                    .map(|&i| self.handle(i)),
+            );
+        }
+        None
+    }
+    pub fn article(&self) -> crate::Article {
+        crate::tree::project(&self.nodes)
     }
     pub fn root(&self) -> Handle {
         self.handle(0)
@@ -95,6 +144,7 @@ impl Document {
     }
     pub fn create_element(&mut self, name: &str) -> Handle {
         self.alloc(Node {
+            kind: Kind::Element,
             name: Some(QualName::new(None, ns!(html), name.into())),
             ..Default::default()
         })
@@ -112,6 +162,7 @@ impl Document {
         if self.node(parent).is_none()
             || self.node(child).is_none()
             || child.index == 0
+            || matches!(self.kind(child), Some(Kind::Fragment))
             || (parent.index != 0 && self.name(parent).is_none())
         {
             return false;

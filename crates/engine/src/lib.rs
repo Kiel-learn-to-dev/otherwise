@@ -11,11 +11,14 @@ pub struct Article {
     pub links: Vec<String>,
 }
 
-pub fn read_fixture(source: &str) -> Option<Article> {
+pub fn parse(source: &str) -> Option<dom::Document> {
     if source.len() > 64 * 1024 {
         return None;
     }
-    let article = parse_document(tree::Sink::default(), Default::default()).one(source);
+    Some(parse_document(tree::Sink::default(), Default::default()).one(source))
+}
+pub fn read_fixture(source: &str) -> Option<Article> {
+    let article = parse(source)?.article();
     (!article.heading.is_empty() && !article.paragraphs.is_empty()).then_some(article)
 }
 
@@ -52,4 +55,34 @@ mod tests {
 fn links_follow_document_order() {
     let article=read_fixture("<h1>Bài</h1><p>Mở <a href='/b'>tin</a><template><a href='/no'>ẩn</a></template><a href='c'>thêm</a>").unwrap();
     assert_eq!(article.links, ["/b", "c"]);
+}
+
+#[test]
+fn retains_structure_and_inert_template() {
+    use dom::Kind;
+    let d=parse("<!doctype html><html lang=vi><html lang=fr dir=ltr><body><p>Hà<!--ẩn--> Nội</p><template><p>khác</p></template><svg><circle/></svg>").unwrap();
+    let html = d.find("html").unwrap();
+    assert_eq!(d.attr(html, "lang"), Some("vi"));
+    assert_eq!(d.attr(html, "dir"), Some("ltr"));
+    assert_eq!(d.quirks, html5ever::tree_builder::QuirksMode::NoQuirks);
+    assert!(matches!(
+        d.kind(d.children(d.root()).next().unwrap()),
+        Some(Kind::Doctype(..))
+    ));
+    let fragment = d.template(d.find("template").unwrap()).unwrap();
+    assert!(d.children(fragment).next().is_some());
+    assert_eq!(
+        d.name(d.find("circle").unwrap()).unwrap().ns,
+        html5ever::ns!(svg)
+    );
+    assert_eq!(d.article().paragraphs, ["Hà Nội"]);
+}
+
+#[test]
+fn table_foster_parenting() {
+    let d = parse("<table>trước<tr><td>trong</table>").unwrap();
+    let body = d.find("body").unwrap();
+    let children = d.children(body).collect::<Vec<_>>();
+    assert_eq!(d.text(children[0]), Some("trước"));
+    assert_eq!(children[1], d.find("table").unwrap());
 }
