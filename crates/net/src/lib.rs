@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 use std::time::Duration;
 mod cookies;
+mod csp;
+pub use csp::Connect;
 use url::{Host, Url};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -23,6 +25,7 @@ pub struct Page {
     pub address: String,
     pub html: String,
     pub allow_scripts: bool,
+    pub connect: Connect,
     pub cosmetics: String,
 }
 impl std::fmt::Debug for Page {
@@ -155,6 +158,17 @@ impl Broker {
         }
         let target = resolve_link(base, path).ok_or(Error::Denied)?;
         Ok(self.fetch(&target, active, Resource::Module(base))?.html)
+    }
+    pub fn script_cookie(&self, base: &str, set: Option<&str>) -> Result<Option<String>, Error> {
+        let url = Url::parse(base).map_err(|_| Error::Denied)?;
+        check(&url)?;
+        let mut jar = self.3.lock().map_err(|_| Error::Denied)?;
+        if let Some(line) = set {
+            jar.set(&url, line, true);
+            Ok(None)
+        } else {
+            Ok(Some(jar.header(&url, false, false, true)))
+        }
     }
     pub fn request(
         &self,
@@ -338,7 +352,8 @@ impl Broker {
                     url = target;
                 }
                 status if status == 200 || is_fetch => {
-                    let allow_scripts = !response.headers().contains_key("content-security-policy")
+                    let (script_policy, connect) = csp::policy(response.headers());
+                    let allow_scripts = script_policy
                         && response
                             .headers()
                             .get("content-type")
@@ -383,6 +398,7 @@ impl Broker {
                         },
                         address: url.into(),
                         allow_scripts,
+                        connect,
                         html,
                     });
                 }

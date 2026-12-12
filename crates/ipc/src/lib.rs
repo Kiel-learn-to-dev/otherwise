@@ -161,7 +161,7 @@ pub fn storage_packet(scope: u8, action: u8, key: &str, value: &str) -> Result<V
 pub fn storage_fields(data: &[u8]) -> Result<(u8, u8, &str, &str), Error> {
     let (&[scope, action, a, b], payload) =
         data.split_first_chunk::<4>().ok_or(Error::Truncated)?;
-    if scope > 1 || action > 5 {
+    if scope > 1 || action > 7 || (action >= 6 && (scope != 0 || u16::from_le_bytes([a, b]) != 0)) {
         return Err(Error::Permission);
     }
     let (k, v) = payload

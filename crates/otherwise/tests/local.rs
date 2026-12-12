@@ -341,3 +341,58 @@ fn async_fetch() {
     }
     server.join().unwrap();
 }
+
+#[test]
+fn script_cookie_boundaries() {
+    let tab = scripted(
+        "Set-Cookie: private=mock; HttpOnly; Path=/\r\nSet-Cookie: readable=mock; Path=/\r\n",
+        r#"
+    const before=document.cookie;
+    document.cookie='private=other; Path=/';
+    document.cookie='blocked=value; Secure';
+    document.cookie='added=ok; Path=/';
+    document.cookie='readable=x; Max-Age=0; Path=/';
+    document.querySelector('p').textContent=before==='readable=mock' && document.cookie==='added=ok'?'ok':'failed';
+ "#,
+    );
+    assert_eq!(otherwise::content(&tab).1, "ok");
+}
+
+#[test]
+fn connect_policy_rejects_before_transport() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    let send = server.try_clone().unwrap();
+    let service = thread::spawn(move || {
+        let (mut stream, _) = send.accept().unwrap();
+        for line in BufReader::new(&stream).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        let body = "<p>start</p><script>fetch('/denied').catch(()=>document.querySelector('p').textContent='blocked')</script>";
+        write!(stream,"HTTP/1.1 200 OK\r\nContent-Security-Policy: connect-src 'none'\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+    });
+    let mut tab = Tab::default();
+    tab.navigate(&url);
+    load(&mut tab);
+    service.join().unwrap();
+    let start = Instant::now();
+    loop {
+        tab.update_layout(410.);
+        if tab
+            .frame
+            .as_ref()
+            .is_some_and(|f| f.commands.iter().any(|c| c.text == "blocked"))
+        {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3));
+        thread::sleep(Duration::from_millis(25));
+    }
+    server.set_nonblocking(true).unwrap();
+    assert_eq!(
+        server.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}

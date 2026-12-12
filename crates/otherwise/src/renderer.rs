@@ -100,7 +100,18 @@ fn storage_reply(
         .lock()
         .map_err(|_| Error::Permission)?;
     let origin = access.ok_or(Error::Permission)?.origin(doc)?;
-    match store.apply(origin, doc.tab, scope, action, key, value) {
+    let result = if action >= 6 {
+        drop(store);
+        let base = access.ok_or(Error::Permission)?.base(doc)?;
+        BROKER
+            .get()
+            .ok_or(Error::Permission)?
+            .script_cookie(base, (action == 7).then_some(value))
+            .map_err(|_| Error::Permission)
+    } else {
+        store.apply(origin, doc.tab, scope, action, key, value)
+    };
+    match result {
         Ok(None) => Ok(vec![0]),
         Ok(Some(s)) => {
             let mut data = vec![1];
@@ -164,6 +175,7 @@ impl Renderer {
                 let mut authority = None;
                 let mut sequence = 0;
                 let mut allow = false;
+                let mut connect = otherwise_net::Connect::Deny;
                 let mut exchange = || -> Result<State, Error> {
                     send(&mut input, doc, Kind::Hello, &[])?;
                     receive(&mut output, doc, Kind::Ready)?;
@@ -177,6 +189,7 @@ impl Renderer {
                         {
                             Ok(page) => {
                                 allow = page.allow_scripts;
+                                connect = page.connect;
                                 cosmetics = page.cosmetics;
                                 authority =
                                     Some(Authority::new(doc, &page.address, active.clone())?);
@@ -278,6 +291,24 @@ impl Renderer {
                         let Ok(data) = ipc::numbered(&bytes, serial) else {
                             break;
                         };
+                        let Ok((_, path, _)) = ipc::fetch_fields(data) else {
+                            break;
+                        };
+                        if !connect.permits(base, path) {
+                            let Ok(mut output) = writer.lock() else { break };
+                            if ipc::send_numbered(
+                                &mut *output,
+                                doc,
+                                Kind::FetchReply,
+                                serial,
+                                &[0; 4],
+                            )
+                            .is_err()
+                            {
+                                break;
+                            }
+                            continue;
+                        }
                         if fetches.is_none() {
                             fetches = start_fetch_worker(
                                 doc,

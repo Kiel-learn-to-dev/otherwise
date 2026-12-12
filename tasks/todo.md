@@ -85,7 +85,7 @@ Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Ki�
 - [x] **D4a1** Broker Fetch GET/POST cùng origin, giới hạn body, không gửi lại POST. net, tests/http.rs · M · dep D1b,D2
 - [x] **D4a2** Fetch, Request, Response, AbortSignal và IPC bất đồng bộ. Test timer, hủy và điều hướng. runtime, script, ipc, tests · M · dep D4a1
 - [x] **D4b** CORS, preflight, credentials, redirect và lọc phản hồi. Test đọc chéo origin bị từ chối. net, tests · M · dep D4a2
-- [ ] **D5** document.cookie và CSP. Test HttpOnly, Secure, script và connect-src. net, runtime, script · M · dep D4b
+- [x] **D5** document.cookie và CSP. Test HttpOnly, Secure, script và connect-src. net, runtime, script · M · dep D4b
 - [ ] **D6** Hồ sơ Windows, bảo vệ bí mật và ghi nguyên tử. Test mở lại, hết hạn, logout, lỗi file. profile, tests · M · dep D3b,D5
 - [ ] **D7** WebCrypto theo nhóm API, vector chuẩn và giới hạn key usage. script, tests · M · dep D1b
 - [ ] **D8a** Kiểm tra WebAuthn origin, RP ID, challenge và timeout với backend giả. host, tests · M · dep D1b

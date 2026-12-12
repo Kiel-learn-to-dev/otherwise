@@ -86,6 +86,7 @@ impl Runtime {
         })
         .map_err(|_| Error::Size)?;
         let calls = std::cell::Cell::new(0u32);
+        realm.attach(document).map_err(|_| Error::Size)?;
         realm
             .storage(move |scope, action, key, value| {
                 let n = calls.get().checked_add(1).ok_or(())?;
@@ -108,7 +109,7 @@ impl Runtime {
                 }
             })
             .map_err(|_| Error::Permission)?;
-        realm.attach(document).map_err(|_| Error::Size)?;
+
         realm
             .install_fetch(move |sequence, url, post, mode| {
                 let Ok(data) = ipc::fetch_packet(

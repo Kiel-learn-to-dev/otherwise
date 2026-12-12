@@ -31,6 +31,10 @@ impl Realm {
             removeItem(k){op(areas.get(this),2,String(k),'')}
             clear(){op(areas.get(this),3,'','')}
         }
+        Object.defineProperty(Document.prototype,"cookie",{
+            get(){return op(0,6,'','')},
+            set(line){op(0,7,'',String(line))}
+        });
         Object.defineProperties(globalThis,{
             Storage:{value:Storage},
             localStorage:{value:new Storage(secret,0)},
