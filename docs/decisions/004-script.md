@@ -17,3 +17,5 @@ Chạy ./tests/compat.ps1. Script tải đúng revision và chuyển nội dung 
 - Không bỏ qua trường hợp nào trong tập đã chọn. Chưa chạy phần còn lại của hai bộ.
 
 B6 cho phép module nội tuyến nhập đường dẫn ./ bên dưới thư mục trang qua broker loopback. Giới hạn 16 yêu cầu, cùng origin, MIME JavaScript, không redirect và không đọc hệ thống tệp. Loader đóng sau giai đoạn khởi tạo. Chưa hỗ trợ src, import map hay tải động sau khởi tạo.
+
+B7 xác nhận bằng test nội bộ cho root mở/đóng, phân phối slot, CSS theo cây, capture, retargeting, upgrade và phản ứng của autonomous custom elements. Chưa chạy WPT riêng cho shadow, module hoặc custom elements. Slot vẫn có box riêng, đường event của light DOM chưa đi qua slot, chưa có :host, ::slotted, customized built-ins, ElementInternals hay registry theo scope. Chưa đo trang thật. Bộ test tương thích hiện chỉ bao phủ các trường hợp Promise và EventTarget ghi trong tests/compat.ps1.

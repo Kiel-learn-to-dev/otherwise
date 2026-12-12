@@ -61,6 +61,16 @@ Chạy cổng chuẩn sau từng task. Dùng cargo test --locked -p otherwise-sc
 - [x] **B7b** Layout theo slot, fallback và CSS theo root. engine/style.rs, layout.rs, dom.rs · M · dep B7a
 - [x] **B7c** Capture, composedPath và ẩn target trong closed root. script/dom.js, tests · M · dep B7b
 - [x] **B7d** HTMLElement, registry và upgrade giữ identity. script/dom.js, tests · M · dep B7c
-- [ ] **B7e** Phản ứng khi gắn, tháo và đổi thuộc tính, kiểm thử reentrancy. script/dom.js, tests · M · dep B7d
+- [x] **B7e** Phản ứng khi gắn, tháo và đổi thuộc tính, kiểm thử reentrancy. script/dom.js, tests · M · dep B7d
 
 Chạy cargo test --locked -p otherwise-script và cổng chuẩn từng phần. Đối chiếu layout sau B7b và tests/compat.ps1 sau B7e.
+
+### M-C · ADS-01
+
+- [ ] **C1** Matcher adblock, snapshot EasyList và ABPVN có hash, chi phí nạp riêng, license. net/filters.rs, benchmarks, docs · M · dep B7e
+- [ ] **C2** Broker xét nguồn và loại tài nguyên trước từng hop. Đếm kết nối bị chặn và cho phép. net/lib.rs, tests/http.rs · M · dep C1
+- [ ] **C3a** CSS theo site có thể gỡ, áp lại sau đổi class. net, ipc, runtime, engine/style · M · dep C2
+- [ ] **C3b** Menu ngoại lệ, reload và hoàn tác. Kiểm tra hai site độc lập. otherwise UI và tests · M · dep C3a
+- [ ] **C4** Cập nhật ngoài luồng UI. Test bộ cắt cụt, quá cỡ, sai hash và giữ bộ trước. net/filters.rs, tests · M · dep C3b
+
+Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Kiểm tra lại ADS-01 sau C3b và C4.

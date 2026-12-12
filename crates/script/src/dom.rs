@@ -172,6 +172,11 @@ fn call(_: &JsValue, args: &[JsValue], cx: &mut Context) -> JsResult<JsValue> {
                 return Err(invalid());
             }
         }
+        "removeAttr" => {
+            if !b.doc.remove_attr(h, &string(2)?) {
+                return Err(invalid());
+            }
+        }
         "setAttr" => {
             let (key, value) = (string(2)?, string(3)?);
             b.bytes_left = b
@@ -282,4 +287,38 @@ for(const name of ['x-note','x-other','invalid']){
 if(rejected!==3) throw Error('duplicate');
  "#).unwrap();
     assert_eq!(r.eval("resolved").unwrap().as_boolean(), Some(true));
+}
+
+#[test]
+fn custom_reactions() {
+    let mut r = Realm::new().unwrap();
+    r.attach(engine::parse("<div><x-note id='old'></x-note></div>").unwrap())
+        .unwrap();
+    r.eval(r#"
+let log=[], failed=0;
+class Note extends HTMLElement {
+ static get observedAttributes(){return ['id','data-a'];}
+ attributeChangedCallback(k,old,v){log.push([k,old,v].join('/')); if(v==='ok')this.id='updated';}
+ connectedCallback(){log.push('in');Promise.resolve().then(()=>log.push('job'));}
+ disconnectedCallback(){log.push('out');}
+}
+customElements.define('x-note',Note);
+const box=document.querySelector('div'), note=box.firstChild;
+note.setAttribute('data-a','ok');
+note.removeAttribute('data-a');
+document.body.appendChild(box);
+box.remove();
+if(note.isConnected || log.join()!=='id//old,in,data-a//ok,id/old/updated,data-a/ok/,out,in,out') throw Error(log);
+customElements.define('x-bad',class extends HTMLElement {constructor(){super();failed++;throw Error();}});
+const bad=document.createElement('x-bad');
+document.body.appendChild(bad);
+customElements.upgrade(bad);
+if(failed!==1)throw Error();
+ "#).unwrap();
+    assert_eq!(
+        r.eval("log.slice(-2).join()==='job,job'")
+            .unwrap()
+            .as_boolean(),
+        Some(true)
+    );
 }

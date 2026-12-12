@@ -206,6 +206,15 @@ impl Document {
         self.nodes[h.index].text = value.to_owned();
         true
     }
+    pub fn remove_attr(&mut self, h: Handle, key: &str) -> bool {
+        if self.name(h).is_none() {
+            return false;
+        }
+        self.nodes[h.index]
+            .attrs
+            .retain(|a| a.name.ns != ns!() || &*a.name.local != key);
+        true
+    }
     pub fn set_attr(&mut self, h: Handle, key: &str, value: &str) -> bool {
         if self.name(h).is_none() || key.is_empty() || key.len() > 256 || value.len() > 65536 {
             return false;

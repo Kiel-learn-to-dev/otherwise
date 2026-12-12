@@ -122,11 +122,37 @@
     get className() { return this.getAttribute("class") ?? ""; }
     set className(value) { this.setAttribute("class", value); }
     getAttribute(name) { return op("attr", ids.get(this), String(name).toLowerCase()); }
-    setAttribute(name, value) { op("setAttr", ids.get(this), String(name).toLowerCase(), String(value)); }
+    get isConnected() { return this.getRootNode({composed:true}) === document; }
+    setAttribute(name, value) {
+      name = String(name).toLowerCase();
+      value = String(value);
+      const old = this.getAttribute(name);
+      op("setAttr", ids.get(this), name, value);
+      changed(this, name, old, value);
+      flush();
+    }
+    removeAttribute(name) {
+      name = String(name).toLowerCase();
+      const old = this.getAttribute(name);
+      if (old === null) return;
+      op("removeAttr", ids.get(this), name);
+      changed(this, name, old, null);
+      flush();
+    }
     appendChild(child) {
+      const moving = child.isConnected;
       op("append", ids.get(this), ids.get(child));
       unlink(child);
       connect(this, child);
+      if (moving || this.isConnected) {
+        const nodes = subtree(child);
+        if (moving) for (const n of nodes) react(n, "disconnectedCallback");
+        if (this.isConnected) for (const n of nodes) {
+          if (states.has(n)) react(n, "connectedCallback");
+          else upgrade(n);
+        }
+        flush();
+      }
       return child;
     }
     removeChild(child) {
@@ -135,7 +161,12 @@
       return child;
     }
     remove() {
-      if (parents.has(this)) { op("detach", ids.get(this)); unlink(this); }
+      if (!parents.has(this)) return;
+      const connected = this.isConnected;
+      op("detach", ids.get(this));
+      unlink(this);
+      if (connected) for (const n of subtree(this)) react(n, "disconnectedCallback");
+      flush();
     }
     get textContent() {
       if (this.nodeType === 3) return op("text", ids.get(this));
@@ -174,6 +205,26 @@
     return null;
   }
   const definitions = new Map(), names = new Map(), waiting = new Map();
+  const observed = new Map(), reactions = [];
+  let draining = false;
+  function react(node, method, ...args) {
+    if (states.get(node) === "custom") reactions.push({node, method, args});
+  }
+  function changed(node, name, old, value) {
+    if (observed.get(node.localName)?.has(name))
+      react(node, "attributeChangedCallback", name, old, value, null);
+  }
+  function flush() {
+    if (draining || !reactions.length) return;
+    draining = true;
+    try {
+      for (let i=0; i<reactions.length; ++i) {
+        if (i >= 16384) throw new RangeError("Reaction limit");
+        const {node, method, args} = reactions[i];
+        try { node[method]?.(...args); } catch { /* Continue with other reactions. */ }
+      }
+    } finally { reactions.length = 0; draining = false; }
+  }
   const construction = [], states = new WeakMap();
   class Element extends Node {}
   class HTMLElement extends Element {
@@ -213,6 +264,11 @@
       Object.setPrototypeOf(node, ctor.prototype);
       if (new ctor() !== node || !frame.used) return;
       states.set(node, "custom");
+      for (const name of observed.get(node.localName)) {
+        const value = node.getAttribute(name);
+        if (value !== null) changed(node, name, null, value);
+      }
+      if (node.isConnected) react(node, "connectedCallback");
     } catch {
       // An exception must not retry the constructor or abort sibling upgrades.
     } finally { construction.pop(); }
@@ -226,14 +282,18 @@
       if (!validName(name) || typeof ctor !== "function" ||
           !(ctor.prototype instanceof HTMLElement) || options?.extends !== undefined ||
           names.has(ctor) || definitions.has(name)) throw new TypeError("Invalid definition");
+      const attrs = new Set(Array.from(ctor.observedAttributes ?? [], String));
+      if (names.has(ctor) || definitions.has(name)) throw new TypeError("Duplicate definition");
+      observed.set(name, attrs);
       definitions.set(name, ctor);
       names.set(ctor, name);
       for (const node of subtree(document)) upgrade(node);
+      flush();
       waiting.get(name)?.resolve(ctor);
       waiting.delete(name);
     },
     get(name) { return definitions.get(String(name)); },
-    upgrade(root) { for (const node of subtree(root)) upgrade(node); },
+    upgrade(root) { for (const node of subtree(root)) upgrade(node); flush(); },
     whenDefined(name) {
       name = String(name);
       if (!validName(name)) return Promise.reject(new SyntaxError(name));
@@ -257,6 +317,7 @@
     createElement(tag) {
       const node = new HTMLElement(key, op("element", 0, String(tag).toLowerCase()));
       upgrade(node);
+      flush();
       return node;
     }
     createTextNode(text) { return new Node(key, op("newText", 0, String(text))); }
