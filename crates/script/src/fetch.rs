@@ -1,7 +1,7 @@
 use crate::Realm;
 use boa_engine::{Context, JsNativeError, JsResult, JsString, JsValue, NativeFunction, js_string};
 use std::{cell::RefCell, collections::HashSet};
-type Start = Box<dyn Fn(u32, &str, Option<&str>) -> bool>;
+type Start = Box<dyn Fn(u32, &str, Option<&str>, u16) -> bool>;
 struct Requests {
     start: Start,
     last: u32,
@@ -10,7 +10,7 @@ struct Requests {
 impl Realm {
     pub fn install_fetch(
         &mut self,
-        start: impl Fn(u32, &str, Option<&str>) -> bool + 'static,
+        start: impl Fn(u32, &str, Option<&str>, u16) -> bool + 'static,
     ) -> JsResult<()> {
         self.cx.insert_data(RefCell::new(Requests {
             start: Box::new(start),
@@ -19,7 +19,7 @@ impl Realm {
         }));
         self.cx.register_global_builtin_callable(
             js_string!("__fetch"),
-            3,
+            4,
             NativeFunction::from_fn_ptr(call),
         )?;
         self.on_fetch = self.eval(include_str!("fetch.js"))?.as_callable();
@@ -78,7 +78,13 @@ fn call(_: &JsValue, args: &[JsValue], cx: &mut Context) -> JsResult<JsValue> {
         "POST" => Some(body.as_str()),
         _ => return Err(fail().into()),
     };
-    if !(requests.start)(id, &text(0)?, post) {
+    let mode = match text(3)?.as_str() {
+        "same-origin" => 0,
+        "omit" => 2,
+        "include" => 4,
+        _ => return Err(fail().into()),
+    };
+    if !(requests.start)(id, &text(0)?, post, mode) {
         return Err(fail().into());
     }
     requests.last = id;

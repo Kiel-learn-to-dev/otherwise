@@ -36,6 +36,7 @@ pub struct Broker(
     std::sync::Arc<filters::Store>,
     std::sync::Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
     std::sync::Arc<std::sync::Mutex<cookies::Jar>>,
+    std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 );
 fn site(address: &str) -> Option<String> {
     let url = Url::parse(address).ok()?;
@@ -44,10 +45,12 @@ fn site(address: &str) -> Option<String> {
     }
     Some(url.host_str()?.to_owned())
 }
+mod cors;
+pub use cors::Credentials;
 enum Resource<'a> {
     Document,
     Module(&'a str),
-    Fetch(&'a str, Option<&'a str>),
+    Fetch(&'a str, Option<&'a str>, Credentials),
 }
 impl Default for Broker {
     fn default() -> Self {
@@ -100,6 +103,7 @@ impl Broker {
                 filters::Filters::parse("/ads.js$script\n/tracker.js$script"),
                 None,
             )),
+            Default::default(),
             Default::default(),
             Default::default(),
         )
@@ -163,7 +167,31 @@ impl Broker {
             return Err(Error::Body);
         }
         let target = resolve_link(base, path).ok_or(Error::Denied)?;
-        let page = self.fetch(&target, active, Resource::Fetch(base, post))?;
+        self.cors(base, &target, post, Credentials::SameOrigin, active)
+    }
+    pub fn cors(
+        &self,
+        base: &str,
+        path: &str,
+        post: Option<&str>,
+        credentials: Credentials,
+        active: impl Fn() -> bool,
+    ) -> Result<Response, Error> {
+        if post.is_some_and(|s| s.len() > 65536) || path.len() > 4096 {
+            return Err(Error::Body);
+        }
+        let base_url = Url::parse(base).map_err(|_| Error::Denied)?;
+        check(&base_url)?;
+        let target = base_url.join(path).map_err(|_| Error::Denied)?;
+        check(&target)?;
+        if base_url.scheme() == "https" && target.scheme() != "https" {
+            return Err(Error::Denied);
+        }
+        let page = self.fetch(
+            target.as_str(),
+            active,
+            Resource::Fetch(base, post, credentials),
+        )?;
         Ok(Response {
             body: page.html,
             status: page.status,
@@ -182,7 +210,7 @@ impl Broker {
             .snapshot(matches!(resource, Resource::Document))
             .map_err(|_| Error::Denied)?;
         let is_fetch = matches!(resource, Resource::Fetch(..));
-        let post = if let Resource::Fetch(_, body) = resource {
+        let post = if let Resource::Fetch(_, body, _) = resource {
             body
         } else {
             None
@@ -197,7 +225,7 @@ impl Broker {
             let (source, kind) = match resource {
                 Resource::Document => (url.as_str(), "document"),
                 Resource::Module(base) => (base, "script"),
-                Resource::Fetch(base, _) => (base, "xmlhttprequest"),
+                Resource::Fetch(base, _, _) => (base, "xmlhttprequest"),
             };
             let exempt = self.exempt(source);
             if !exempt
@@ -211,12 +239,41 @@ impl Broker {
                 return Err(Error::Blocked);
             }
             let module = matches!(resource, Resource::Module(_));
-            let cookie = self.3.lock().map_err(|_| Error::Denied)?.header(
-                &url,
-                cross_site,
-                !module && !is_fetch,
-                false,
-            );
+            let origin = local_origin(source).ok_or(Error::Denied)?;
+            let cross = is_fetch && origin != url.origin().ascii_serialization();
+            let credentials = match resource {
+                Resource::Fetch(_, _, c) => c,
+                _ => Credentials::Include,
+            };
+            let use_cookies = credentials == Credentials::Include
+                || (!cross && credentials == Credentials::SameOrigin);
+            if cross {
+                if !self
+                    .4
+                    .lock()
+                    .map_err(|_| Error::Denied)?
+                    .contains(&url.origin().ascii_serialization())
+                {
+                    return Err(Error::Denied);
+                }
+                if !exempt && filters.blocks_method(url.as_str(), source, kind, "OPTIONS") {
+                    return Err(Error::Blocked);
+                }
+                self.preflight(&url, &origin, post.is_some(), credentials)?;
+                if !active() {
+                    return Err(Error::Denied);
+                }
+            }
+            let cookie = if !use_cookies {
+                String::new()
+            } else {
+                self.3.lock().map_err(|_| Error::Denied)?.header(
+                    &url,
+                    cross_site || cross,
+                    !module && !is_fetch,
+                    false,
+                )
+            };
             let response = if let Some(body) = post {
                 let mut req = self
                     .0
@@ -229,6 +286,9 @@ impl Broker {
                 req.send(body.as_bytes())
             } else {
                 let mut request = self.0.get(url.as_str());
+                if cross {
+                    request = request.header("Origin", origin.as_str());
+                }
                 if !cookie.is_empty() {
                     request = request.header("Cookie", cookie)
                 }
@@ -246,7 +306,10 @@ impl Broker {
             if !active() {
                 return Err(Error::Denied);
             }
-            {
+            if cross {
+                cors::validate(response.headers(), &origin, credentials)?
+            }
+            if use_cookies {
                 let mut jar = self.3.lock().map_err(|_| Error::Denied)?;
                 for value in response.headers().get_all("set-cookie").iter().take(64) {
                     if let Ok(line) = value.to_str() {
@@ -304,6 +367,13 @@ impl Broker {
                         .limit(65536)
                         .read_to_vec()
                         .map_err(|_| Error::Body)?;
+                    let html = String::from_utf8(bytes).map_err(|_| Error::Body)?;
+                    if matches!(resource, Resource::Document) && active() {
+                        let mut opened = self.4.lock().map_err(|_| Error::Denied)?;
+                        if opened.len() < 256 {
+                            opened.insert(url.origin().ascii_serialization());
+                        }
+                    }
                     return Ok(Page {
                         status,
                         cosmetics: if module || is_fetch || exempt {
@@ -313,7 +383,7 @@ impl Broker {
                         },
                         address: url.into(),
                         allow_scripts,
-                        html: String::from_utf8(bytes).map_err(|_| Error::Body)?,
+                        html,
                     });
                 }
                 _ => return Err(Error::Status),

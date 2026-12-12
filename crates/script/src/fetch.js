@@ -25,9 +25,11 @@
       this.url = old ? old.url : String(input);
       this.method = String(options.method ?? old?.method ?? "GET").toUpperCase();
       this.signal = options.signal ?? old?.signal ?? new AbortSignal();
+      this.credentials = options.credentials ?? old?.credentials ?? "same-origin";
       this.body = options.body ?? old?.body ?? null;
       if (!["GET","POST"].includes(this.method) || (this.method === "GET" && this.body !== null) ||
-          options.headers || options.credentials || options.mode || options.redirect)
+          options.headers || !["same-origin","omit","include"].includes(this.credentials) ||
+          (options.mode && options.mode !== "cors") || options.redirect)
         throw new TypeError("Unsupported fetch options");
       if (this.body !== null) this.body = String(this.body);
     }
@@ -61,7 +63,7 @@
       schedule(() => {
         if (signal.aborted) return;
         try {
-          id = start(request.url, request.method, request.body ?? "");
+          id = start(request.url, request.method, request.body ?? "", request.credentials);
           pending.set(id, {resolve, reject, signal, abort});
         } catch (e) { signal.removeEventListener("abort",abort); reject(e); }
       }, 0);

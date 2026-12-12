@@ -110,10 +110,12 @@ impl Runtime {
             .map_err(|_| Error::Permission)?;
         realm.attach(document).map_err(|_| Error::Size)?;
         realm
-            .install_fetch(move |sequence, url, post| {
-                let Ok(data) =
-                    ipc::fetch_packet(u16::from(post.is_some()), url, post.unwrap_or_default())
-                else {
+            .install_fetch(move |sequence, url, post, mode| {
+                let Ok(data) = ipc::fetch_packet(
+                    mode | u16::from(post.is_some()),
+                    url,
+                    post.unwrap_or_default(),
+                ) else {
                     return false;
                 };
                 ipc::send_numbered(

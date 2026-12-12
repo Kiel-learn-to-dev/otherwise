@@ -427,14 +427,20 @@ fn start_fetch_worker(
                 let Ok((code, url, body)) = ipc::fetch_fields(&data) else {
                     break;
                 };
-                let post = match code {
+                let credentials = match code & !1 {
+                    0 => otherwise_net::Credentials::SameOrigin,
+                    2 => otherwise_net::Credentials::Omit,
+                    4 => otherwise_net::Credentials::Include,
+                    _ => break,
+                };
+                let post = match code & 1 {
                     0 if body.is_empty() => None,
                     1 => Some(body),
                     _ => break,
                 };
                 let Some(broker) = BROKER.get() else { break };
                 let reply = broker
-                    .request(&base, url, post, live)
+                    .cors(&base, url, post, credentials, live)
                     .ok()
                     .and_then(|r| ipc::fetch_packet(r.status, &r.url, &r.body).ok())
                     .unwrap_or_else(|| vec![0; 4]);

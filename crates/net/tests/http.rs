@@ -215,3 +215,48 @@ fn fetch_policy() {
         ]
     );
 }
+
+#[test]
+fn cors_preflight_and_credential_checks() {
+    use otherwise_net::Credentials;
+    let base = "http://127.0.0.1:8000/page";
+    let permit = "Access-Control-Allow-Origin: http://127.0.0.1:8000\r\nAccess-Control-Allow-Methods: GET, POST\r\n";
+    let allow = |body: &str| ok(body).replace("Content-Type:", &format!("{permit}Content-Type:"));
+    let (target, seen) = server(vec![
+        ok("opened"),
+        allow(""),
+        allow("read"),
+        allow(""),
+        ok("private"),
+        allow(""),
+    ]);
+    let broker = Broker::new();
+    broker.get(&target).unwrap();
+    assert_eq!(
+        broker
+            .cors(base, &target, None, Credentials::Omit, || true)
+            .unwrap()
+            .body,
+        "read"
+    );
+    assert!(
+        broker
+            .cors(base, &target, None, Credentials::SameOrigin, || true)
+            .is_err()
+    );
+    assert!(
+        broker
+            .cors(base, &target, Some("private"), Credentials::Include, || {
+                true
+            })
+            .is_err()
+    );
+    assert_eq!(
+        seen.join()
+            .unwrap()
+            .iter()
+            .map(|l| l.split_once(' ').unwrap().0)
+            .collect::<Vec<_>>(),
+        ["GET", "OPTIONS", "GET", "OPTIONS", "GET", "OPTIONS"]
+    );
+}
