@@ -11,9 +11,11 @@ ring = "=0.17.14"
 zeroize = "=1.9.2"
 winprofile = { path = "../winprofile" }
 engine = { path = "../engine" }
-slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "raw-window-handle-06"] }
+raw-window-handle = "=0.6.2"
 ipc = { path = "../ipc" }
 winsandbox = { path = "../winsandbox" }
+winwebauthn = { path = "../winwebauthn" }
 otherwise-net = { path = "../net" }
 otherwise-script = { path = "../script" }
 

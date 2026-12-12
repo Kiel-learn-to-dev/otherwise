@@ -3454,12 +3454,14 @@ dependencies = [
  "ipc",
  "otherwise-net",
  "otherwise-script",
+ "raw-window-handle",
  "ring",
  "serde_json",
  "slint",
  "tempfile",
  "winprofile",
  "winsandbox",
+ "winwebauthn",
  "zeroize",
 ]
 
@@ -4459,6 +4461,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]
@@ -6127,6 +6130,13 @@ dependencies = [
 
 [[package]]
 name = "winsandbox"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "winwebauthn"
 version = "0.1.0"
 dependencies = [
  "windows-sys 0.61.2",

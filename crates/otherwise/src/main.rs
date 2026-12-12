@@ -244,6 +244,21 @@ fn main() -> Result<(), slint::PlatformError> {
         slint::PlatformError::Other("Hồ sơ đang được sử dụng hoặc không đọc được".into())
     })?;
     let ui = Browser::new()?;
+    ui.show()?;
+    let hwnd = {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        ui.window()
+            .window_handle()
+            .window_handle()
+            .ok()
+            .and_then(|h| match h.as_raw() {
+                RawWindowHandle::Win32(win) => Some(win.hwnd.get()),
+                _ => None,
+            })
+    };
+    otherwise::renderer::install_authenticator(std::sync::Arc::new(
+        otherwise::webauthn::WindowsAuthenticator::new(hwnd),
+    ));
     let mut tabs = Tabs::new();
     refresh(&ui, &mut tabs);
     let weak = ui.as_weak();

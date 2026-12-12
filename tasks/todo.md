@@ -91,7 +91,7 @@ Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Ki�
 - [x] **D6c** Tích hợp host mở và đóng profile. Test hai tiến trình với profile riêng, sandbox bị từ chối. otherwise/main, tests · M · dep D6b
 - [x] **D7** WebCrypto theo nhóm API, vector chuẩn và giới hạn key usage. script, tests · M · dep D1b
 - [x] **D8a** Kiểm tra WebAuthn origin, RP ID, challenge và timeout với backend giả. host, tests · M · dep D1b
-- [ ] **D8b** Windows WebAuthn với cửa sổ chủ, hủy và phản hồi cũ. host, tests · M · dep D8a
+- [x] **D8b** Windows WebAuthn với cửa sổ chủ, hủy và phản hồi cũ. host, tests · M · dep D8a
 - [ ] **D9** Kiểm tra SEC-01 và trang công khai trước khi người dùng xác thực. Ghi riêng AUTH-01, PASS-01, đăng xuất. tasks, benchmarks · M · dep D6c,D7,D8b
 
 Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Chia nhỏ thêm khi xác định phạm vi theo mã thực tế.

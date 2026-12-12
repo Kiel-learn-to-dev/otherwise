@@ -455,6 +455,135 @@ pub fn default_authenticator() -> Arc<dyn Authenticator> {
     Arc::new(FakeAuthenticator::default())
 }
 
+pub struct WindowsAuthenticator {
+    hwnd: Option<isize>,
+}
+
+impl WindowsAuthenticator {
+    pub fn new(hwnd: Option<isize>) -> Self {
+        Self { hwnd }
+    }
+}
+
+fn map_win_error(err: winwebauthn::Error) -> WebAuthnError {
+    match err {
+        winwebauthn::Error::Cancelled | winwebauthn::Error::NotAllowed => {
+            WebAuthnError::not_allowed("Windows WebAuthn cancelled or not allowed")
+        }
+        winwebauthn::Error::NotSupported | winwebauthn::Error::Unavailable => {
+            WebAuthnError::not_supported("Windows WebAuthn unavailable")
+        }
+        winwebauthn::Error::Failed(hr) => {
+            WebAuthnError::not_allowed(format!("Windows WebAuthn error {hr:#x}"))
+        }
+    }
+}
+
+fn map_transports(bits: u32) -> Vec<String> {
+    let mut out = Vec::new();
+    for (flag, name) in [
+        (0x01, "usb"),
+        (0x02, "nfc"),
+        (0x04, "ble"),
+        (0x10, "internal"),
+        (0x20, "hybrid"),
+        (0x40, "smart-card"),
+    ] {
+        if (bits & flag) != 0 {
+            out.push(name.into());
+        }
+    }
+    if out.is_empty() {
+        out.push("internal".into());
+    }
+    out
+}
+
+impl Authenticator for WindowsAuthenticator {
+    fn make_credential(
+        &self,
+        req: &ValidatedCreate,
+        cancel: &Cancellation,
+    ) -> Result<MakeCredentialOutput, WebAuthnError> {
+        if cancel.is_cancelled() {
+            return Err(WebAuthnError::not_allowed("WebAuthn operation cancelled"));
+        }
+        let token = winwebauthn::CancellationToken::new().ok();
+        if let Some(t) = token {
+            cancel.set_hook(move || {
+                let _ = t.cancel();
+            });
+        }
+        let exclude: Vec<&[u8]> = req
+            .exclude_credentials
+            .iter()
+            .map(|c| c.id.as_slice())
+            .collect();
+        let res = winwebauthn::make_credential(&winwebauthn::CreateRequest {
+            hwnd: self.hwnd,
+            rp_id: &req.rp_id,
+            rp_name: &req.rp_name,
+            user_id: &req.user_id,
+            user_name: &req.user_name,
+            user_display_name: &req.user_display_name,
+            client_data_json: &req.client_data_json,
+            algs: &req.algs,
+            timeout_ms: req.timeout_ms,
+            exclude_ids: &exclude,
+            resident_key: req.resident_key.as_deref() == Some("required"),
+            user_verification: req.user_verification.as_deref(),
+            authenticator_attachment: req.authenticator_attachment.as_deref(),
+            attestation: &req.attestation,
+            cancel: token,
+        })
+        .map_err(map_win_error)?;
+        Ok(MakeCredentialOutput {
+            credential_id: res.credential_id,
+            attestation_object: res.attestation_object,
+            transports: map_transports(res.transport_bits),
+            authenticator_attachment: req.authenticator_attachment.clone(),
+        })
+    }
+
+    fn get_assertion(
+        &self,
+        req: &ValidatedGet,
+        cancel: &Cancellation,
+    ) -> Result<GetAssertionOutput, WebAuthnError> {
+        if cancel.is_cancelled() {
+            return Err(WebAuthnError::not_allowed("WebAuthn operation cancelled"));
+        }
+        let token = winwebauthn::CancellationToken::new().ok();
+        if let Some(t) = token {
+            cancel.set_hook(move || {
+                let _ = t.cancel();
+            });
+        }
+        let allow: Vec<&[u8]> = req
+            .allow_credentials
+            .iter()
+            .map(|c| c.id.as_slice())
+            .collect();
+        let res = winwebauthn::get_assertion(&winwebauthn::GetRequest {
+            hwnd: self.hwnd,
+            rp_id: &req.rp_id,
+            client_data_json: &req.client_data_json,
+            timeout_ms: req.timeout_ms,
+            allow_ids: &allow,
+            user_verification: req.user_verification.as_deref(),
+            cancel: token,
+        })
+        .map_err(map_win_error)?;
+        Ok(GetAssertionOutput {
+            credential_id: res.credential_id,
+            authenticator_data: res.authenticator_data,
+            signature: res.signature,
+            user_handle: res.user_handle,
+            authenticator_attachment: None,
+        })
+    }
+}
+
 fn parse_descriptors(val: Option<&Value>) -> Result<Vec<CredentialDescriptor>, WebAuthnError> {
     let Some(arr) = val.and_then(Value::as_array) else {
         return Ok(Vec::new());
@@ -767,5 +896,16 @@ mod tests {
         let (ok, payload) = execute(&slow_auth, "https://example.com", &req_short, &fresh);
         assert!(!ok);
         assert!(payload.contains("timed out"));
+    }
+
+    #[test]
+    fn windows_authenticator_respects_precancel() {
+        let win_auth = WindowsAuthenticator::new(None);
+        let cancel = Cancellation::new();
+        cancel.cancel();
+        let req = sample_create(None, 32, Some(5000));
+        let (ok, payload) = execute(&win_auth, "https://example.com", &req, &cancel);
+        assert!(!ok);
+        assert!(payload.contains("NotAllowedError"));
     }
 }
