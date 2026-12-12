@@ -11,15 +11,7 @@ use std::{
 
 // Append-only for one parse. Numeric IDs never cross the parser boundary or get recycled.
 type Id = usize;
-#[derive(Default)]
-struct Node {
-    name: Option<QualName>,
-    text: String,
-    href: Option<String>,
-    parent: Option<Id>,
-    children: Vec<Id>,
-    template: Option<Id>,
-}
+use crate::dom::Node;
 pub(super) struct Sink(RefCell<Vec<Node>>);
 impl Default for Sink {
     fn default() -> Self {

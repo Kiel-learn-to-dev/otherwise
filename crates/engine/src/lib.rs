@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 //! Bounded HTML projection for the renderer and bundled fixture. No script or resource loader.
+pub mod dom;
 mod tree;
 use html5ever::{parse_document, tendril::TendrilSink};
 
