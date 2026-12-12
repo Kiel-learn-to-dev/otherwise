@@ -1,0 +1,30 @@
+# Danh sách công việc: Otherwise Browser
+
+Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace`, `cargo build --locked --workspace`.
+
+## Giai đoạn 0: Điểm xuất phát
+- [ ] **T0** Chốt baseline Git (cần người dùng quyết định) · XS
+
+## Giai đoạn 1: Offline (UI-01, NAV-01, WEB-01, TAB-01, PERF-01 một phần)
+- [ ] **T1** Cổng chuẩn xanh trên mã hiện có; tách lib/bin để 3 test `tabs` chạy · S · dep: T0
+- [ ] **T2** Cửa sổ Slint + thanh công cụ (spike rủi ro Slint) · M · dep: T1
+- [ ] **T3** Hiển thị `river.html` qua `engine`, cuộn, lưu vị trí · M · dep: T2
+- [ ] **T4** Ô địa chỉ chỉ điều hướng khi Enter + phím tắt · M · dep: T3
+- [ ] **T5** Hàng tab chỉ hiện khi ≥ 2 tab, giữ trạng thái từng tab · M · dep: T3 (song song T4)
+- [ ] **T6** Đo cơ sở RAM cửa sổ trống, DPI, tên truy cập · S · dep: T4, T5
+- [ ] ★ **Checkpoint 1** — người dùng xem lại
+
+## Giai đoạn 2: Cách ly (SEC-01)
+- [ ] **T7** Hợp đồng IPC: định danh, thế hệ, quyền, giới hạn kích thước · S–M · dep: Checkpoint 1
+- [ ] **T8** Renderer trong tiến trình riêng, phục hồi khi chết · M · dep: T7
+- [ ] **T9** Spike AppContainer + kiểm thử âm (rủi ro cao, tách 9a/9b) · L · dep: T8
+- [ ] ★ **Checkpoint 2** — người dùng xem lại
+
+## Giai đoạn 3: Mạng (NAV-01, WEB-01, SEC-01 một phần)
+- [ ] **T10** Broker HTTP cục bộ + bản ghi quyết định thư viện · M · dep: Checkpoint 2
+- [ ] **T11** TLS và kiểm thử chứng chỉ sai · M · dep: T10
+- [ ] **T12** Mở trang http(s) thử cục bộ từ ô địa chỉ · M · dep: T11
+- [ ] ★ **Checkpoint 3** — người dùng xem lại, lập task cho mốc kế
+
+## Mốc chưa chia task
+- [ ] M-A DOM/CSS/layout/paint · M-B Boa · M-C Chặn quảng cáo · M-D Cookie/Fetch/WebAuthn · M-E Media · M-F Chính sách tài nguyên · M-G Đóng gói

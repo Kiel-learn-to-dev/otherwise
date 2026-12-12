@@ -1,0 +1,14 @@
+[workspace]
+members = ["crates/otherwise", "crates/engine"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[profile.dev]
+debug = 1
+
+[profile.release]
+strip = "debuginfo"
