@@ -23,7 +23,7 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 - [ ] ★ **Checkpoint 2** — [bằng chứng cách ly](../docs/decisions/001-appcontainer.md), tiếp tục thử cục bộ theo yêu cầu
 
 ## Giai đoạn 3: Mạng (NAV-01, WEB-01, SEC-01 một phần)
-- [ ] **T10** Broker HTTP cục bộ + bản ghi quyết định thư viện · M · dep: Checkpoint 2
+- [x] **T10** Broker HTTP cục bộ + bản ghi quyết định thư viện · M · dep: Checkpoint 2
 - [ ] **T11** TLS và kiểm thử chứng chỉ sai · M · dep: T10
 - [ ] **T12** Mở trang http(s) thử cục bộ từ ô địa chỉ · M · dep: T11
 - [ ] ★ **Checkpoint 3** — người dùng xem lại, lập task cho mốc kế
