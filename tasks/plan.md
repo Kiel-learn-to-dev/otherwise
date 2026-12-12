@@ -211,9 +211,9 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Viết `docs/decisions/` chọn thư viện HTTP/TLS (kiểm tra giấy phép, MSRV, `cargo tree --locked --workspace -e features`). Bộ điều phối tải tài nguyên qua một máy chủ thử cục bộ lập lại được. Mọi request, kể cả sau redirect, đi qua điểm lọc duy nhất. Renderer không có đường mạng riêng (SPEC §4, Mạng).
 
 **Tiêu chí chấp nhận:**
-- [ ] Tải trang từ máy chủ thử cục bộ qua broker; redirect được lọc lại ở từng bước (test: redirect sang đích bị cấm bị chặn).
-- [ ] Không tải dự đoán; không gửi lại POST khi tải lại (test).
-- [ ] Cây phụ thuộc và giấy phép được ghi lại; chỉ thêm đúng crate cần cho phép thử này.
+- [x] Tải trang từ máy chủ thử cục bộ qua broker; redirect được lọc lại ở từng bước (test: redirect sang đích bị cấm bị chặn).
+- [x] Không tải dự đoán; không gửi lại POST khi tải lại (test).
+- [x] Cây phụ thuộc và giấy phép được ghi lại; chỉ thêm đúng crate cần cho phép thử này.
 
 **Phụ thuộc:** Checkpoint 2. **File:** `crates/net/*`, `docs/decisions/*.md`, `Cargo.toml`. **Phạm vi:** M.
 
@@ -222,8 +222,8 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** HTTPS qua broker với xác minh chứng chỉ. Chứng chỉ thử sinh lúc chạy test, không lưu bí mật vào kho.
 
 **Tiêu chí chấp nhận:**
-- [ ] Chứng chỉ hợp lệ cho đúng tên → tải thành công.
-- [ ] Sai tên miền, hết hạn, hoặc không tin cậy → bị từ chối, hiển thị lỗi và không có đường bỏ qua trong bản mặc định.
+- [x] Chứng chỉ hợp lệ cho đúng tên → tải thành công.
+- [x] Sai tên miền, hết hạn, hoặc không tin cậy → bị từ chối, hiển thị lỗi và không có đường bỏ qua trong bản mặc định.
 - [ ] Nhật ký không chứa URL kèm chuỗi truy vấn riêng tư, cookie hay token (kiểm tra bằng test quét log).
 
 **Phụ thuộc:** T10. **File:** `crates/net/*`, `crates/net/tests/`. **Phạm vi:** M.
@@ -233,16 +233,16 @@ Mục tiêu: `otherwise.exe` mở cửa sổ Slint, có thanh công cụ và tab
 **Mô tả:** Ô địa chỉ nhận URL của máy chủ thử (và truy vấn đi tìm kiếm theo mặc định đề xuất trong SPEC, nếu được duyệt) khi nhấn Enter, tải qua broker, đưa vào renderer, hiển thị. Lỗi mạng giữ nguyên URL kèm nút thử lại.
 
 **Tiêu chí chấp nhận:**
-- [ ] Mở trang thử có dấu tiếng Việt, theo liên kết, quay lại về đúng vị trí cuộn khi tài liệu không đổi.
-- [ ] Redirect cập nhật đúng địa chỉ; mất mạng giữ URL và có nút thử lại.
-- [ ] Mã yêu cầu nào chưa thử trên báo thật (VnExpress, Tuổi Trẻ) ghi "chưa thử". Chỉ trang cục bộ mới được tính là bằng chứng ở bước này.
+- [x] Mở trang thử có dấu tiếng Việt, theo liên kết, quay lại về đúng vị trí cuộn khi tài liệu không đổi.
+- [x] Redirect cập nhật đúng địa chỉ; mất mạng giữ URL và có nút thử lại.
+- [x] Mã yêu cầu nào chưa thử trên báo thật (VnExpress, Tuổi Trẻ) ghi "chưa thử". Chỉ trang cục bộ mới được tính là bằng chứng ở bước này.
 
 **Phụ thuộc:** T11. **File:** `lib.rs`, `tabs.rs`, `renderer.rs`, `ui/*.slint`, tests. **Phạm vi:** M.
 **Giới hạn đã biết:** `engine::read_fixture` chỉ đọc `h1` và `p` của tài liệu tin cậy. Hiển thị trang thật cần mốc M-A.
 
 ### ★ Checkpoint 3 — Mạng
-- [ ] Cổng chuẩn xanh; kiểm thử âm TLS và redirect đạt.
-- [ ] Bảng trạng thái từng mã yêu cầu SPEC §2: đạt / không đạt / chưa thử, kèm phiên bản và bằng chứng.
+- [x] Cổng chuẩn xanh; kiểm thử âm TLS và redirect đạt.
+- [x] Bảng trạng thái từng mã yêu cầu SPEC §2: đạt / không đạt / chưa thử, kèm phiên bản và bằng chứng.
 - [ ] **Người dùng xem lại** và lập task chi tiết cho mốc kế tiếp.
 
 ---

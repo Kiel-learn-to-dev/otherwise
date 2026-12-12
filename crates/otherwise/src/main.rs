@@ -17,6 +17,7 @@ slint::slint! {
     in property <bool> can-forward;
     in-out property <string> address;
 
+    in property <[string]> links;
     in property <bool> failed;
     in property <string> heading;
     in property <string> body;
@@ -93,6 +94,11 @@ slint::slint! {
                 spacing: 22px;
                 Text { text: root.heading; font-size: 32px; font-weight: 700; wrap: word-wrap; }
                 Text { text: root.body; font-size: 19px; wrap: word-wrap; }
+                for target[i] in root.links: Button {
+                    text: target;
+                    accessible-label: target;
+                    clicked => { root.action("link-" + i); }
+                }
             }
         }
     }
@@ -113,8 +119,10 @@ fn display(ui: &Browser, tab: &otherwise::tabs::Tab) {
     let (heading, body) = otherwise::content(tab);
     ui.set_failed(matches!(
         tab.article,
-        Some(otherwise::renderer::State::Failed)
+        Some(otherwise::renderer::State::Failed | otherwise::renderer::State::Network(_))
     ));
+    let links: Vec<slint::SharedString> = tab.links().into_iter().map(Into::into).collect();
+    ui.set_links(links.as_slice().into());
     ui.set_heading(heading.into());
     ui.set_body(body.into());
 }
@@ -156,11 +164,21 @@ fn main() -> Result<(), slint::PlatformError> {
             let mut tabs = observed.borrow_mut();
             let active = tabs.active;
             for (i, tab) in tabs.items.iter_mut().enumerate() {
+                if i == active
+                    && matches!(tab.article, Some(otherwise::renderer::State::Loading))
+                    && let Some(ui) = window.upgrade()
+                {
+                    tab.draft = ui.get_address().into();
+                }
                 if tab.poll()
                     && i == active
                     && let Some(ui) = window.upgrade()
                 {
                     display(&ui, tab);
+                    if matches!(tab.article, Some(otherwise::renderer::State::Ready(..))) {
+                        ui.set_address(tab.draft.as_str().into());
+                        ui.invoke_restore(tab.scroll);
+                    }
                 }
             }
         },
@@ -170,8 +188,15 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(ui) = weak.upgrade() else { return };
         let tab = tabs.current();
         tab.draft = ui.get_address().to_string();
-        tab.save_scroll(ui.get_offset(), ui.get_limit());
+        if !matches!(tab.article, Some(otherwise::renderer::State::Loading)) {
+            tab.save_scroll(ui.get_offset(), ui.get_limit());
+        }
         match cmd.as_str() {
+            s if s.starts_with("link-") => {
+                if let Ok(i) = s[5..].parse() {
+                    tab.follow(i);
+                }
+            }
             "go" => tab.submit(),
             "sample" => tab.navigate(otherwise::tabs::SAMPLE),
             "back" => tab.step(false),

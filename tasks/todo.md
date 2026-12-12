@@ -25,10 +25,22 @@ Chi tiết tiêu chí và kiểm tra: [plan.md](plan.md). Cổng chuẩn: `cargo
 ## Giai đoạn 3: Mạng (NAV-01, WEB-01, SEC-01 một phần)
 - [x] **T10** Broker HTTP cục bộ + bản ghi quyết định thư viện · M · dep: Checkpoint 2
 - [x] **T11** TLS và kiểm thử chứng chỉ sai · M · dep: T10
-- [ ] **T12a** Chuyển liên kết HTML qua IPC có giới hạn, kiểm tra dữ liệu sai · M · dep: T11
-- [ ] **T12b** Tải qua broker khi sandbox đã sẵn sàng, lưu lịch sử và khôi phục cuộn. Kiểm thử tích hợp local · M · dep: T12a
-- [ ] **T12c** Hiển thị liên kết, địa chỉ cuối và thử lại trên Slint. Kiểm tra UI và build Release · S · dep: T12b
-- [ ] ★ **Checkpoint 3** — người dùng xem lại, lập task cho mốc kế
+- [x] **T12a** Chuyển liên kết HTML qua IPC có giới hạn, kiểm tra dữ liệu sai · M · dep: T11
+- [x] **T12b** Tải qua broker khi sandbox đã sẵn sàng, lưu lịch sử và khôi phục cuộn. Kiểm thử tích hợp local · M · dep: T12a
+- [x] **T12c** Hiển thị liên kết, địa chỉ cuối và thử lại trên Slint. Kiểm tra UI và build Release · S · dep: T12b
+- [ ] ★ **Checkpoint 3** — [bằng chứng](checkpoint-3.md), tiếp tục M-A
 
 ## Mốc chưa chia task
-- [ ] M-A DOM/CSS/layout/paint · M-B Boa · M-C Chặn quảng cáo · M-D Cookie/Fetch/WebAuthn · M-E Media · M-F Chính sách tài nguyên · M-G Đóng gói
+- [ ] M-B Boa · M-C Chặn quảng cáo · M-D Cookie/Fetch/WebAuthn · M-E Media · M-F Chính sách tài nguyên · M-G Đóng gói
+
+## M-A — DOM, CSS, layout, paint
+
+Mỗi task chạy cổng chuẩn ở đầu file. Kiểm thử engine bằng cargo test --locked -p engine, kiểm thử giao diện bằng cargo run --locked -p otherwise. Đối chiếu sau A2, A4, A6.
+
+- [ ] **A1** Lưu node theo tài liệu, slot và thế hệ. Test detach, gắn lại, chu trình, tái dùng slot và handle khác tài liệu. dom.rs, lib.rs · S · dep T12c
+- [ ] **A2** TreeSink trả Document, giữ adapter Article. Test thuộc tính, namespace, template, bảng sai cấu trúc và Unicode. tree.rs, dom.rs, lib.rs · M · dep A1
+- [ ] **A3** Cascade CSS. Test ưu tiên, kế thừa, !important và lỗi khai báo. style.rs, lib.rs, manifest và lock · M · dep A2
+- [ ] **A4** Taffy và hộp block/flex/grid. Test kích thước, display:none và resize trên fixture. layout.rs, lib.rs, manifest và lock · M · dep A3
+- [ ] **A5** Lệnh vẽ chữ, nền, viền và clip. Kiểm tra giới hạn hình học và thứ tự vẽ. paint.rs, layout.rs, fixture · M · dep A4
+- [ ] **A6** Truyền viewport và lệnh vẽ có giới hạn qua IPC. Kiểm tra dữ liệu lỗi, cuộn và resize trên Slint. ipc, renderer.rs, main.rs, tests · M · dep A5
+- [ ] **A7** Cập nhật vùng đổi, so sánh kết quả với vẽ toàn phần sau sửa DOM/CSS và resize. paint.rs, layout.rs, tests · M · dep A6
