@@ -39,6 +39,9 @@ pub struct Tab {
     pub scroll: f32,
 }
 impl Tab {
+    pub fn save_scroll(&mut self, position: f32, limit: f32) {
+        self.scroll = position.clamp(0., limit.max(0.));
+    }
     pub fn forward_enabled(&self) -> bool {
         !self.future.is_empty()
     }

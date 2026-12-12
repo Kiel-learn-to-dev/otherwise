@@ -16,6 +16,12 @@ slint::slint! {
     in property <bool> can-back;
     in property <bool> can-forward;
     in-out property <string> address;
+
+    in property <string> heading;
+    in property <string> body;
+    out property <float> offset: -reader.content-y / 1px;
+    out property <float> limit: max(0px,reader.content-height - reader.visible-height) / 1px;
+    public function restore(pos:float) { reader.content-y = -min(pos, root.limit)*1px; }
     callback action(string);
     VerticalLayout {
         Rectangle {
@@ -37,7 +43,20 @@ slint::slint! {
                 Button { text: "Menu"; accessible-label: "Menu"; clicked => { menu.show(); } }
             }
         }
-        Rectangle {}
+        reader := ScrollView {
+            content-width: self.visible-width;
+            content-height: paper.preferred-height;
+            paper := VerticalLayout {
+                width: reader.visible-width;
+                padding-left: max(24px,(self.width - 600px)/2);
+                padding-right: self.padding-left;
+                padding-top: 46px;
+                padding-bottom: 60px;
+                spacing: 22px;
+                Text { text: root.heading; font-size: 32px; font-weight: 700; wrap: word-wrap; }
+                Text { text: root.body; font-size: 19px; wrap: word-wrap; }
+            }
+        }
     }
     menu := PopupWindow {
         x: root.width - 215px; y: 50px;
@@ -51,6 +70,10 @@ slint::slint! {
 }
 fn refresh(ui: &Browser, tabs: &mut Tabs) {
     let tab = tabs.current();
+    let (heading, body) = otherwise::content(tab.page);
+    ui.set_heading(heading.into());
+    ui.set_body(body.into());
+    ui.invoke_restore(tab.scroll);
     ui.set_can_back(tab.back_enabled());
     ui.set_can_forward(tab.forward_enabled());
     ui.set_address(tab.draft.as_str().into());
@@ -63,6 +86,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_action(move |cmd| {
         let Some(ui) = weak.upgrade() else { return };
         let tab = tabs.current();
+        tab.save_scroll(ui.get_offset(), ui.get_limit());
         match cmd.as_str() {
             "go" => tab.navigate(&ui.get_address()),
             "sample" => tab.navigate(otherwise::tabs::SAMPLE),
