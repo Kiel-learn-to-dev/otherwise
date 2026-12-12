@@ -44,12 +44,18 @@ pub fn worker() -> Result<(), Error> {
     let source = receive(&mut input, doc, Kind::Parse)?;
     drop(input);
     drop(output);
-    crate::runtime::run(
-        doc,
-        std::str::from_utf8(&source).map_err(|_| Error::Size)?,
-        allow,
-        std::str::from_utf8(&cosmetics).map_err(|_| Error::Size)?,
-    )
+    let source = std::str::from_utf8(&source)
+        .map_err(|_| Error::Size)?
+        .to_owned();
+    let cosmetics = std::str::from_utf8(&cosmetics)
+        .map_err(|_| Error::Size)?
+        .to_owned();
+    std::thread::Builder::new()
+        .name("renderer-worker".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || crate::runtime::run(doc, &source, allow, &cosmetics))?
+        .join()
+        .map_err(|_| Error::Size)?
 }
 
 fn decode(mut bytes: &[u8]) -> Option<State> {

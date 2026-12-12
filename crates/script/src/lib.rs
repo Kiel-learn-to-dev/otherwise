@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use boa_engine::{Context, JsNativeError, JsResult, JsValue, Source};
 
+mod crypto;
 mod fetch;
 mod jobs;
 use std::{rc::Rc, time::Instant};
@@ -24,6 +25,7 @@ impl Realm {
             .job_executor(jobs.clone())
             .build()?;
         jobs::install(&mut cx, jobs.clone())?;
+        crypto::install(&mut cx)?;
         let limits = cx.runtime_limits_mut();
         limits.set_loop_iteration_limit(100_000);
         limits.set_recursion_limit(64);
