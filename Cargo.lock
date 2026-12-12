@@ -3454,8 +3454,11 @@ dependencies = [
  "ipc",
  "otherwise-net",
  "otherwise-script",
+ "serde_json",
  "slint",
+ "winprofile",
  "winsandbox",
+ "zeroize",
 ]
 
 [[package]]

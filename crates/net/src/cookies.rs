@@ -14,6 +14,7 @@ struct Entry {
     expires: Option<OffsetDateTime>,
     same_site: SameSite,
     http_only: bool,
+    secure: bool,
 }
 fn matches_path(request: &str, path: &str) -> bool {
     request
@@ -88,6 +89,7 @@ impl Jar {
             expires,
             same_site,
             http_only,
+            secure,
         };
         if let Some(i) = index {
             self.0[i] = entry
@@ -128,6 +130,89 @@ impl Jar {
     }
 }
 
+pub type Record = (String, String, String, i64, u8, bool, bool);
+
+impl super::Broker {
+    pub fn persistent_cookies(&self) -> Result<Vec<Record>, super::Error> {
+        let now = OffsetDateTime::now_utc();
+        let jar = self.3.lock().map_err(|_| super::Error::Denied)?;
+        Ok(jar
+            .0
+            .iter()
+            .filter_map(|e| {
+                let expiry = e.expires.filter(|t| *t > now)?;
+                let mode = match e.same_site {
+                    SameSite::Lax => 0,
+                    SameSite::Strict => 1,
+                    SameSite::None => 2,
+                };
+                Some((
+                    e.origin.clone(),
+                    e.path.clone(),
+                    e.pair.clone(),
+                    expiry.unix_timestamp(),
+                    mode,
+                    e.http_only,
+                    e.secure,
+                ))
+            })
+            .collect())
+    }
+    pub fn restore_cookies(&self, records: Vec<Record>) -> Result<(), super::Error> {
+        use super::Error::Denied;
+        if records.len() > 512 {
+            return Err(Denied);
+        }
+        let mut jar = Jar::default();
+        let now = OffsetDateTime::now_utc();
+        for (origin, path, pair, expires, mode, http_only, secure) in records {
+            let expiry = OffsetDateTime::from_unix_timestamp(expires).map_err(|_| Denied)?;
+            if expiry <= now {
+                continue;
+            }
+            if super::local_origin(&origin).as_deref() != Some(&origin)
+                || !path.starts_with('/')
+                || path.len() > 4096
+                || path.bytes().any(|b| b.is_ascii_control())
+                || pair.contains(';')
+            {
+                return Err(Denied);
+            }
+            let url = Url::parse(&origin).map_err(|_| Denied)?;
+            let mut line = pair.clone();
+            if secure {
+                line.push_str("; Secure")
+            }
+            if http_only {
+                line.push_str("; HttpOnly")
+            }
+            if pair.to_ascii_lowercase().starts_with("__host-") {
+                if path != "/" {
+                    return Err(Denied);
+                }
+                line.push_str("; Path=/");
+            }
+            line.push_str(match mode {
+                0 => "",
+                1 => "; SameSite=Strict",
+                2 => "; SameSite=None",
+                _ => return Err(Denied),
+            });
+            let mut single = Jar::default();
+            single.set(&url, &line, false);
+            let mut entry = single.0.pop().ok_or(Denied)?;
+            if entry.pair != pair || jar.0.iter().filter(|e| e.origin == origin).count() >= 64 {
+                return Err(Denied);
+            }
+            entry.path = path;
+            entry.expires = Some(expiry);
+            jar.0.push(entry);
+        }
+        *self.3.lock().map_err(|_| Denied)? = jar;
+        Ok(())
+    }
+}
+
 #[test]
 fn origin_visibility_and_expiry() {
     let mut jar = Jar::default();
@@ -156,4 +241,28 @@ fn origin_visibility_and_expiry() {
     );
     jar.set(&a, "a=1; Max-Age=0", false);
     assert_eq!(jar.header(&a, false, true, false), "c=3; b=2");
+}
+
+#[test]
+fn session_exclusion_and_absolute_expiry() {
+    let broker = super::Broker::new();
+    let base = "https://127.0.0.1:4455/";
+    let mut jar = broker.3.lock().unwrap();
+    let url = Url::parse(base).unwrap();
+    jar.set(
+        &url,
+        "a=1; Max-Age=30; Secure; HttpOnly; SameSite=Strict",
+        false,
+    );
+    jar.set(&url, "b=2", false);
+    drop(jar);
+    let mut records = broker.persistent_cookies().unwrap();
+    assert_eq!(records.len(), 1);
+    let next = super::Broker::new();
+    next.restore_cookies(records.clone()).unwrap();
+    assert!(next.persistent_cookies().unwrap() == records);
+    assert!(next.script_cookie(base, None).unwrap().unwrap().is_empty());
+    records[0].3 = 1;
+    next.restore_cookies(records).unwrap();
+    assert!(next.persistent_cookies().unwrap().is_empty());
 }

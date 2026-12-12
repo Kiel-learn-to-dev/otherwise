@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use std::time::Duration;
 mod cookies;
+pub use cookies::Record as CookieRecord;
 mod csp;
 pub use csp::Connect;
 use url::{Host, Url};

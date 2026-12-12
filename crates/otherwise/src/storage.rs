@@ -2,11 +2,18 @@ pub(crate) static STORE: std::sync::LazyLock<std::sync::Mutex<Storage>> =
     std::sync::LazyLock::new(Default::default);
 use ipc::Error;
 use std::collections::HashMap;
-type Area = Vec<(String, String)>;
+pub(crate) type Area = Vec<(String, String)>;
 
 #[derive(Default)]
 pub struct Storage(HashMap<(String, Option<u64>), Area>);
 impl Storage {
+    pub(crate) fn persistent(&self) -> Vec<(String, Area)> {
+        self.0
+            .iter()
+            .filter(|((_, tab), _)| tab.is_none())
+            .map(|((origin, _), entries)| (origin.clone(), entries.clone()))
+            .collect()
+    }
     pub fn close(&mut self, tab: u64) {
         self.0.retain(|(_, owner), _| *owner != Some(tab));
     }
