@@ -23,6 +23,15 @@ slint::slint! {
     out property <float> limit: max(0px,reader.content-height - reader.visible-height) / 1px;
     public function restore(pos:float) { reader.content-y = -min(pos, root.limit)*1px; }
     callback action(string);
+    forward-focus: field;
+    FocusScope {
+        capture-key-pressed(e) => {
+            if e.modifiers.control && e.text == "l" { field.focus(); field.select-all(); return accept; }
+            if e.modifiers.alt && e.text == Key.LeftArrow { root.action("back"); return accept; }
+            if e.modifiers.alt && e.text == Key.RightArrow { root.action("forward"); return accept; }
+            if e.text == Key.F5 { root.action("reload"); return accept; }
+            return reject;
+        }
     VerticalLayout {
         Rectangle {
             background: Palette.background;
@@ -33,12 +42,24 @@ slint::slint! {
                 Tool { text: "←"; accessible-label: "Quay lại"; enabled: root.can-back; clicked => {root.action("back");} }
                 Tool { text: "→"; accessible-label: "Tiến"; enabled: root.can-forward; clicked => {root.action("forward");} }
                 Button { text: "Tải lại"; accessible-label: "Tải lại"; clicked => {root.action("reload");} }
-                field := LineEdit {
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Palette.background;
+                    border-color: field.has-focus ? #468bd6 : #858585;
+                    border-width: 1px;
+                    border-radius: 8px;
+                    field := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    single-line: true;
                     horizontal-stretch: 1;
                     accessible-label: "Địa chỉ";
-                    placeholder-text: "Nhập địa chỉ";
+                    accessible-role: text-input;
                     text <=> root.address;
                     accepted => { root.action("go"); }
+                    }
                 }
                 Button { text: "Menu"; accessible-label: "Menu"; clicked => { menu.show(); } }
             }
@@ -57,6 +78,7 @@ slint::slint! {
                 Text { text: root.body; font-size: 19px; wrap: word-wrap; }
             }
         }
+    }
     }
     menu := PopupWindow {
         x: root.width - 215px; y: 50px;
@@ -86,9 +108,10 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_action(move |cmd| {
         let Some(ui) = weak.upgrade() else { return };
         let tab = tabs.current();
+        tab.draft = ui.get_address().to_string();
         tab.save_scroll(ui.get_offset(), ui.get_limit());
         match cmd.as_str() {
-            "go" => tab.navigate(&ui.get_address()),
+            "go" => tab.submit(),
             "sample" => tab.navigate(otherwise::tabs::SAMPLE),
             "back" => tab.step(false),
             "forward" => tab.step(true),

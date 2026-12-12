@@ -61,3 +61,14 @@ pub fn content(page: tabs::Page) -> (String, String) {
         ),
     }
 }
+
+#[test]
+fn only_submit_navigates() {
+    let mut tab = tabs::Tab::default();
+    for ch in tabs::SAMPLE.chars() {
+        tab.draft.push(ch);
+        assert_eq!(tab.page, tabs::Page::Blank);
+    }
+    tab.submit();
+    assert_eq!(tab.page, tabs::Page::River);
+}
