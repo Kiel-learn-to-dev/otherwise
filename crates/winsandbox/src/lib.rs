@@ -134,8 +134,10 @@ pub fn launch(exe: &Path, args: &str) -> io::Result<Process> {
     }
     app.push(0);
     let mut command: Vec<u16> = format!("otherwise.exe {args}\0").encode_utf16().collect();
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name: Vec<u16> = format!(
-        "Otherwise.Reader.{}.{}\0",
+        "Otherwise.Reader.{}.{}.{serial}\0",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
