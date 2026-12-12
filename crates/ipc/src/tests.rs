@@ -110,3 +110,12 @@ fn multiplexed_reply() {
         Err(Error::Permission)
     );
 }
+
+#[test]
+fn storage_bounds() {
+    let bytes = storage_packet(1, 1, "a\0b", "đò").unwrap();
+    assert_eq!(storage_fields(&bytes).unwrap(), (1, 1, "a\0b", "đò"));
+    assert!(storage_fields(&bytes[..4]).is_err());
+    assert!(storage_packet(2, 0, "", "").is_err());
+    assert!(storage_packet(0, 1, "", &"x".repeat(65537)).is_err());
+}

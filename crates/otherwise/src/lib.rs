@@ -1,4 +1,5 @@
 mod authority;
+pub mod storage;
 pub mod tabs;
 
 #[cfg(test)]

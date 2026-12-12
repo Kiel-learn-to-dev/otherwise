@@ -24,6 +24,8 @@ pub enum Kind {
     ModuleRequest,
     ModuleSource,
     Cosmetics,
+    StorageRequest,
+    StorageReply,
 }
 
 impl Kind {
@@ -32,6 +34,8 @@ impl Kind {
             Self::Hello | Self::Ready => 0,
             Self::Parse => 65536,
             Self::ModuleSource => 65540,
+            Self::StorageRequest => 69640,
+            Self::StorageReply => 65541,
             Self::ModuleRequest => 2052,
             Self::ScriptPolicy => 1,
             Self::Viewport => 4,
@@ -139,4 +143,35 @@ pub fn receive_allowed(
     let mut data = vec![0; len];
     r.read_exact(&mut data)?;
     Ok((allowed, data))
+}
+
+pub fn storage_packet(scope: u8, action: u8, key: &str, value: &str) -> Result<Vec<u8>, Error> {
+    if key.len() > 4096 || value.len() > 65536 {
+        return Err(Error::Size);
+    }
+    let mut data = vec![scope, action];
+    data.extend((key.len() as u16).to_le_bytes());
+    data.extend(key.as_bytes());
+    data.extend(value.as_bytes());
+    storage_fields(&data)?;
+    Ok(data)
+}
+pub fn storage_fields(data: &[u8]) -> Result<(u8, u8, &str, &str), Error> {
+    let (&[scope, action, a, b], payload) =
+        data.split_first_chunk::<4>().ok_or(Error::Truncated)?;
+    if scope > 1 || action > 5 {
+        return Err(Error::Permission);
+    }
+    let (k, v) = payload
+        .split_at_checked(u16::from_le_bytes([a, b]) as usize)
+        .ok_or(Error::Truncated)?;
+    if k.len() > 4096 || v.len() > 65536 {
+        return Err(Error::Size);
+    }
+    Ok((
+        scope,
+        action,
+        std::str::from_utf8(k).map_err(|_| Error::Permission)?,
+        std::str::from_utf8(v).map_err(|_| Error::Permission)?,
+    ))
 }

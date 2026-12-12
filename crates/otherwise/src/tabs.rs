@@ -6,6 +6,13 @@ fn next_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 struct Identity(ipc::Document);
+impl Drop for Identity {
+    fn drop(&mut self) {
+        if let Ok(mut store) = crate::storage::STORE.lock() {
+            store.close(self.0.tab);
+        }
+    }
+}
 impl Default for Identity {
     fn default() -> Self {
         Self(ipc::Document {

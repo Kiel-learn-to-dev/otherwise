@@ -80,7 +80,7 @@ Chạy cargo test --locked -p otherwise-net và cổng chuẩn từng task. Ki�
 - [x] **D1a** Broker chốt origin theo URL sau redirect và gắn định danh tài liệu. Từ chối nguồn giả, URL ngoài phạm vi và thế hệ cũ. net/lib.rs, otherwise/renderer.rs, tests · M · dep C4
 - [x] **D1b** IPC hai chiều có mã yêu cầu và giới hạn. Một đầu đọc cho viewport và phản hồi API. Test sai loại, trả lời muộn và quá tải. ipc, otherwise/runtime.rs, renderer.rs · M · dep D1a
 - [x] **D2** Cookie HTTP trong bộ nhớ. Test domain, path, expiry, Secure, HttpOnly, SameSite, redirect. net/cookies.rs, lib.rs, tests · M · dep D1a
-- [ ] **D3a** Kho storage tại host theo origin, session theo tab. Test quota, xóa, đóng tab và hai origin. otherwise/storage.rs, ipc · M · dep D1b
+- [x] **D3a** Kho storage tại host theo origin, session theo tab. Test quota, xóa, đóng tab và hai origin. otherwise/storage.rs, ipc · M · dep D1b
 - [ ] **D3b** Định tuyến yêu cầu khi nạp và khi có timer, tích hợp API Storage. Kiểm tra chéo tab, reload và phản hồi cũ. renderer, runtime, script, tests · M · dep D3a
 - [ ] **D4a** Fetch, Request, Response, AbortSignal. GET/POST có giới hạn, hủy khi điều hướng. net, runtime, script · M · dep D1b,D2
 - [ ] **D4b** CORS, preflight, credentials, redirect và lọc phản hồi. Test đọc chéo origin bị từ chối. net, tests · M · dep D4a
