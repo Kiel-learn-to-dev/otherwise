@@ -46,7 +46,8 @@ pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
     if !(1. ..=16384.).contains(&width) {
         return None;
     }
-    let styles = style::compute(d)?;
+    let cascade = style::cascade(d)?;
+    let styles = &cascade.styles;
     let mut tree = TaffyTree::<Layout<()>>::new();
     let mut fonts = FontContext::new();
     let mut cx = LayoutContext::<()>::new();
@@ -63,7 +64,7 @@ pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
             continue;
         }
         order.push(h);
-        let children = d.children(h).collect::<Vec<_>>();
+        let children = cascade.children(h).collect::<Vec<_>>();
         stack.extend(children.into_iter().rev().map(|kid| (kid, depth + 1)));
     }
     let mut ids = HashMap::<Handle, NodeId>::new();
@@ -84,7 +85,7 @@ pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
             texts.insert(h, text);
             tree.new_leaf_with_context(taffy_style(s), lines).ok()?
         } else {
-            let kids = d
+            let kids = cascade
                 .children(h)
                 .filter_map(|k| ids.get(&k).copied())
                 .collect::<Vec<_>>();
@@ -126,7 +127,7 @@ pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
     let mut boxes = Vec::new();
     for handle in order {
         let l = tree.layout(ids[&handle]).ok()?;
-        let parent = d
+        let parent = cascade
             .parent(handle)
             .and_then(|p| coords.get(&p))
             .copied()
@@ -182,4 +183,52 @@ mod tests {
         let height = |w| layout(&d, w).unwrap()[0].rect.height;
         assert!(height(160.) > height(480.));
     }
+}
+
+#[test]
+fn slot_distribution_and_scopes() {
+    let mut d = crate::parse(
+        "<style>span{width:31px}</style><div><span slot='a'>light</span>default</div>",
+    )
+    .unwrap();
+    let h = d.find("div").unwrap();
+    let light = d.find("span").unwrap();
+    let root = d.attach_shadow(h).unwrap();
+    for (tag, value) in [
+        ("style", "span{width:52px}"),
+        ("span", "inner"),
+        ("slot", "fallback"),
+        ("slot", "empty"),
+    ] {
+        let el = d.create_element(tag);
+        if value == "fallback" {
+            d.set_attr(el, "name", "a");
+        }
+        let text = d.create_text(value);
+        assert!(d.append(root, el) && d.append(el, text));
+    }
+    let boxes = layout(&d, 320.).unwrap();
+    assert_eq!(
+        boxes
+            .iter()
+            .filter(|b| !b.text.is_empty())
+            .map(|b| b.text.as_str())
+            .collect::<Vec<_>>(),
+        ["inner", "light", "default"]
+    );
+    assert_eq!(
+        boxes
+            .iter()
+            .find(|b| b.handle == light)
+            .unwrap()
+            .style
+            .width,
+        Some(31.)
+    );
+    assert!(boxes.iter().any(|b| b.style.width == Some(52.)));
+    d.set_attr(light, "slot", "missing");
+    let boxes = layout(&d, 320.).unwrap();
+    assert!(boxes.iter().any(|b| b.text == "fallback"));
+    assert!(!boxes.iter().any(|b| b.text == "light"));
+    assert_eq!(d.parent(light), Some(h));
 }

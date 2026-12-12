@@ -243,22 +243,76 @@ fn matches(d: &Document, h: Handle, s: &parser::Selector<Css>) -> bool {
 }
 
 pub fn compute(d: &Document) -> Option<HashMap<Handle, Style>> {
-    let mut sheet = vec![];
+    Some(cascade(d)?.styles)
+}
+
+#[derive(Default)]
+pub(crate) struct Cascade {
+    pub styles: HashMap<Handle, Style>,
+    pub children: HashMap<Handle, Vec<Handle>>,
+    pub parent: HashMap<Handle, Handle>,
+}
+impl Cascade {
+    pub fn children(&self, h: Handle) -> impl Iterator<Item = Handle> + '_ {
+        self.children.get(&h).into_iter().flatten().copied()
+    }
+    pub fn parent(&self, h: Handle) -> Option<Handle> {
+        self.parent.get(&h).copied()
+    }
+}
+pub(crate) fn cascade(d: &Document) -> Option<Cascade> {
+    let mut result = Cascade::default();
+    let mut sheets = HashMap::new();
+    let mut scopes = HashMap::new();
+    let mut slots = HashMap::new();
+    let mut stack = vec![(d.root(), d.root())];
+    while let Some((h, scope)) = stack.pop() {
+        scopes.insert(h, scope);
+        if d.host(scope).is_some() && d.name(h).is_some_and(|n| &*n.local == "slot") {
+            slots
+                .entry((scope, d.attr(h, "name").unwrap_or("")))
+                .or_insert(h);
+        }
+        if let Some(root) = d.shadow(h) {
+            stack.push((root, root));
+        }
+        if d.name(h).is_some_and(|n| &*n.local == "style") {
+            let text = d.children(h).filter_map(|i| d.text(i)).collect::<String>();
+            rules(&text, sheets.entry(scope).or_default());
+        }
+        let children = d.children(h).collect::<Vec<_>>();
+        stack.extend(children.into_iter().rev().map(|kid| (kid, scope)));
+    }
+    // Only the first matching slot receives a host's direct slottable children.
+    for (&h, &scope) in &scopes {
+        if let Some(host) = d.host(h) {
+            for child in d
+                .children(host)
+                .filter(|&c| matches!(d.kind(c), Some(Kind::Element | Kind::Text)))
+            {
+                if let Some(&slot) = slots.get(&(scope, d.attr(child, "slot").unwrap_or(""))) {
+                    result.children.entry(slot).or_default().push(child);
+                }
+            }
+        }
+    }
     let mut stack = vec![d.root()];
     let mut order = vec![];
     while let Some(h) = stack.pop() {
         order.push(h);
-        if d.name(h).is_some_and(|n| &*n.local == "style") {
-            let text = d.children(h).filter_map(|i| d.text(i)).collect::<String>();
-            rules(&text, &mut sheet);
+        let kids = result
+            .children
+            .entry(h)
+            .or_insert_with(|| d.children(d.shadow(h).unwrap_or(h)).collect());
+        for &kid in kids.iter().rev() {
+            result.parent.insert(kid, h);
+            stack.push(kid);
         }
-        let children = d.children(h).collect::<Vec<_>>();
-        stack.extend(children.into_iter().rev());
     }
     let mut styles = HashMap::<Handle, Style>::new();
     let mut budget = 1_000_000usize;
     for h in order {
-        let inherited = d
+        let inherited = result
             .parent(h)
             .and_then(|p| styles.get(&p))
             .copied()
@@ -281,7 +335,7 @@ pub fn compute(d: &Document) -> Option<HashMap<Handle, Style>> {
                 _ => {}
             }
             let mut candidates = vec![];
-            for rule in &sheet {
+            for rule in sheets.get(&scopes[&h]).into_iter().flatten() {
                 budget = budget.checked_sub(rule.selectors.len())?;
                 if let Some(spec) = rule
                     .selectors
@@ -314,7 +368,8 @@ pub fn compute(d: &Document) -> Option<HashMap<Handle, Style>> {
         }
         styles.insert(h, style);
     }
-    Some(styles)
+    result.styles = styles;
+    Some(result)
 }
 #[cfg(test)]
 mod tests {
