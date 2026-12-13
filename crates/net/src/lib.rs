@@ -62,10 +62,32 @@ impl Default for Broker {
     }
 }
 
+/// Documents larger than this are cut off before parsing. The host never forwards more.
+pub const MAX_DOCUMENT: usize = 1 << 20;
+
+fn public_domain(name: &str) -> bool {
+    let name = name.trim_end_matches('.');
+    name.contains('.')
+        && name.len() <= 253
+        && !name.ends_with(".local")
+        && !name.ends_with(".localhost")
+        && !name.ends_with(".internal")
+        && !name.ends_with(".lan")
+}
+
+/// Loopback fixtures may use HTTP or HTTPS. Internet hosts must use HTTPS on the
+/// default port with a public-looking domain name, never a raw IP address.
 fn check(url: &Url) -> Result<(), Error> {
+    let host_ok = match url.host() {
+        Some(Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
+        Some(Host::Domain(name)) => {
+            url.scheme() == "https" && matches!(url.port(), None | Some(443)) && public_domain(name)
+        }
+        _ => false,
+    };
     if url.as_str().len() > 4096
         || !matches!(url.scheme(), "http" | "https")
-        || !matches!(url.host(),Some(Host::Ipv4(ip)) if ip==std::net::Ipv4Addr::LOCALHOST)
+        || !host_ok
         || !url.username().is_empty()
         || url.password().is_some()
         || url.port() == Some(0)
@@ -78,7 +100,7 @@ fn check(url: &Url) -> Result<(), Error> {
 fn provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
     #[expect(
         deprecated,
-        reason = "Loopback-only prototype. ring has no hybrid PQ groups. Revisit before enabling external TLS."
+        reason = "ring has no hybrid PQ groups. Certificates are verified against the WebPki root store."
     )]
     let provider = rustls::crypto::ring::default_provider();
     std::sync::Arc::new(provider)
@@ -94,12 +116,13 @@ impl Broker {
             .unversioned_rustls_crypto_provider(provider())
             .build();
         let config = ureq::Agent::config_builder()
+            .user_agent("Otherwise/0.1")
             .tls_config(tls)
             .proxy(None)
             .max_redirects(0)
             .max_redirects_will_error(false)
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(5)))
+            .timeout_global(Some(Duration::from_secs(20)))
             .build();
         Self(
             config.into(),
@@ -377,13 +400,53 @@ impl Broker {
                             return Err(Error::Denied);
                         }
                     }
-                    let bytes = response
-                        .body_mut()
-                        .with_config()
-                        .limit(65536)
-                        .read_to_vec()
-                        .map_err(|_| Error::Body)?;
-                    let html = String::from_utf8(bytes).map_err(|_| Error::Body)?;
+                    let latin1 = response
+                        .headers()
+                        .get("content-type")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| {
+                            v.split(';').skip(1).find_map(|p| {
+                                p.trim()
+                                    .strip_prefix("charset=")
+                                    .map(|c| c.trim_matches('"').to_ascii_lowercase())
+                            })
+                        })
+                        .is_some_and(|c| {
+                            matches!(c.as_str(), "iso-8859-1" | "latin1" | "windows-1252")
+                        });
+                    let cap = if matches!(resource, Resource::Document) {
+                        MAX_DOCUMENT
+                    } else {
+                        65536
+                    };
+                    let mut bytes = Vec::new();
+                    {
+                        use std::io::Read;
+                        response
+                            .body_mut()
+                            .as_reader()
+                            .take(cap as u64 + 1)
+                            .read_to_end(&mut bytes)
+                            .map_err(|_| Error::Body)?;
+                    }
+                    if bytes.len() > cap {
+                        if !matches!(resource, Resource::Document) {
+                            return Err(Error::Body);
+                        }
+                        bytes.truncate(cap);
+                    }
+                    let html = if latin1 && matches!(resource, Resource::Document) {
+                        // Declared Latin-1 maps byte for byte onto Unicode.
+                        bytes.iter().map(|&b| char::from(b)).collect()
+                    } else {
+                        match String::from_utf8(bytes) {
+                            Ok(text) => text,
+                            Err(error) if matches!(resource, Resource::Document) => {
+                                String::from_utf8_lossy(error.as_bytes()).into_owned()
+                            }
+                            Err(_) => return Err(Error::Body),
+                        }
+                    };
                     if matches!(resource, Resource::Document) && active() {
                         let mut opened = self.4.lock().map_err(|_| Error::Denied)?;
                         if opened.len() < 256 {
@@ -457,32 +520,44 @@ pub fn search_url(query: &str) -> Option<String> {
     Some(url.into())
 }
 
+fn bare_domain(text: &str) -> Option<Url> {
+    if text.contains(char::is_whitespace) || text.contains("://") || text.starts_with("//") {
+        return None;
+    }
+    let url = Url::parse(&format!("https://{text}")).ok()?;
+    match url.host() {
+        Some(Host::Domain(name)) if public_domain(name) => Some(url),
+        _ => None,
+    }
+}
+
+/// Turns what the user typed into an address to load. Typed text is only sent anywhere
+/// after Enter. Plain words become a Google search, bare domains become HTTPS.
 pub fn resolve_address_bar(input: &str, allow_external: bool) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() || trimmed.len() > 4096 || trimmed.chars().any(char::is_control) {
         return None;
     }
     if let Some(local) = local_address(trimmed) {
-        return Some(local);
+        let loopback = Url::parse(&local)
+            .ok()
+            .is_some_and(|u| matches!(u.host(), Some(Host::Ipv4(_))));
+        return (allow_external || loopback).then_some(local);
     }
     if !allow_external {
         return None;
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("javascript:") || lower.starts_with("data:") || lower.starts_with("file:")
+    if lower.starts_with("javascript:")
+        || lower.starts_with("data:")
+        || lower.starts_with("file:")
+        || lower.starts_with("otherwise:")
+        || trimmed.contains("://")
     {
         return None;
     }
-    if trimmed.contains("://") {
-        let url = Url::parse(trimmed).ok()?;
-        if url.scheme() != "https"
-            || url.host().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.port() == Some(0)
-        {
-            return None;
-        }
+    if let Some(url) = bare_domain(trimmed) {
+        check(&url).ok()?;
         return Some(url.into());
     }
     search_url(trimmed)
@@ -554,6 +629,13 @@ mod sec_and_nav_tests {
             Some(q.as_str())
         );
         assert!(resolve_address_bar("http://vnexpress.net/", true).is_none());
+        assert_eq!(
+            resolve_address_bar("vnexpress.net/the-gioi", true).as_deref(),
+            Some("https://vnexpress.net/the-gioi")
+        );
+        assert!(resolve_address_bar("https://192.168.1.1/", true).is_none());
+        assert!(resolve_address_bar("https://router.local/", true).is_none());
+        assert!(resolve_address_bar("https://example.com:8443/", true).is_none());
         assert!(resolve_address_bar("javascript:alert(1)", true).is_none());
     }
 }

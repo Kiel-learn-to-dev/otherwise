@@ -14,6 +14,12 @@ pub struct Realm {
     on_fetch: Option<boa_engine::JsObject>,
     on_webauthn: Option<boa_engine::JsObject>,
 }
+/// True when the engine stopped a script for a resource limit (runaway loop, deep
+/// recursion). Ordinary thrown exceptions are not fatal to the page.
+pub fn is_fatal(error: &boa_engine::JsError) -> bool {
+    error.as_engine().is_some()
+}
+
 impl Realm {
     pub fn new() -> JsResult<Self> {
         Self::with_modules(|_| None)

@@ -15,6 +15,7 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "com
 raw-window-handle = "=0.6.2"
 ipc = { path = "../ipc" }
 winsandbox = { path = "../winsandbox" }
+winchrome = { path = "../winchrome" }
 winwebauthn = { path = "../winwebauthn" }
 otherwise-net = { path = "../net" }
 otherwise-script = { path = "../script" }

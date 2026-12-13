@@ -53,7 +53,8 @@ impl Runtime {
                                 .collect::<String>(),
                         ));
                         if scripts.len() > 64 {
-                            return Err(Error::Size);
+                            // Script-heavy pages are shown as static text.
+                            return Ok(Self::Static(document));
                         }
                     }
                     "template" | "noscript" => continue,
@@ -144,15 +145,24 @@ impl Runtime {
             .map_err(|_| Error::Size)?;
         scripts.sort_by_key(|(module, _)| *module);
         for (module, source) in scripts {
-            if module {
-                realm.module(&source).map_err(|_| Error::Size)?;
-                continue;
+            // A script that throws must not take the page down, as in any browser.
+            // A script stopped by a resource limit still fails the document.
+            let result = if module {
+                realm.module(&source).map(|_| ())
+            } else {
+                realm.eval(&source).map(|_| ())
+            };
+            if let Err(error) = result
+                && otherwise_script::is_fatal(&error)
+            {
+                return Err(Error::Size);
             }
-            realm.eval(&source).map_err(|_| Error::Size)?;
         }
-        realm
-            .eval("document.dispatchEvent(new Event('DOMContentLoaded'))")
-            .map_err(|_| Error::Size)?;
+        if let Err(error) = realm.eval("document.dispatchEvent(new Event('DOMContentLoaded'))")
+            && otherwise_script::is_fatal(&error)
+        {
+            return Err(Error::Size);
+        }
         realm.seal_modules();
         Ok(Self::Script(Box::new(realm)))
     }
@@ -235,10 +245,21 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
         article.paragraphs.push(" ".into());
     }
     let mut payload = Vec::new();
-    for field in [article.heading, article.paragraphs.join("\n\n")]
+    let mut body = article.paragraphs.join("\n\n");
+    if body.len() > 180_000 {
+        let mut end = 180_000;
+        while !body.is_char_boundary(end) {
+            end -= 1;
+        }
+        body.truncate(end);
+    }
+    let heading: String = article.heading.chars().take(300).collect();
+    let links = article
+        .links
         .into_iter()
-        .chain(article.links)
-    {
+        .filter(|l| l.len() <= 2048)
+        .take(64);
+    for field in [heading, body].into_iter().chain(links) {
         payload.extend((field.len() as u32).to_le_bytes());
         payload.extend(field.as_bytes());
     }
@@ -299,8 +320,14 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
         let timers = runtime.deadline().is_some()
             || matches!(&runtime, Runtime::Script(r) if r.fetching() || r.webauthn_pending());
         let media = matches!(&runtime, Runtime::Script(r) if r.media_active());
+        let mut list = list;
+        let mut encoded = crate::frame::encode(&list);
+        while encoded.len() > 200_000 && !list.commands.is_empty() {
+            list.commands.truncate(list.commands.len() * 3 / 4);
+            encoded = crate::frame::encode(&list);
+        }
         let mut bytes = vec![u8::from(timers) | (u8::from(media) << 1)];
-        bytes.extend(crate::frame::encode(&list));
+        bytes.extend(encoded);
         send(&mut io::stdout().lock(), id, Kind::Frame, &bytes)?;
     }
     Ok(())

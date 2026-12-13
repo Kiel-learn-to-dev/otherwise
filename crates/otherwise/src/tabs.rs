@@ -37,22 +37,33 @@ impl Page {
             Self::Local(url) => url,
             Self::Blank => "",
             Self::River => SAMPLE,
-            Self::Blocked => "otherwise:offline",
+            Self::Blocked => "",
+        }
+    }
+    /// Short name for a tab: the site for web pages, never the full address.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Local(url) => {
+                let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+                let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+                host.strip_prefix("www.").unwrap_or(host).to_owned()
+            }
+            other => other.title().to_owned(),
         }
     }
     pub fn title(&self) -> &'static str {
         match self {
-            Self::Local(_) => "Trang cục bộ",
+            Self::Local(_) => "Trang web",
             Self::Blank => "Tab mới",
             Self::River => "Bến đò buổi sớm",
-            Self::Blocked => "Ngoại tuyến",
+            Self::Blocked => "Không mở được",
         }
     }
     fn resolve(input: &str) -> Self {
         match input.trim() {
             "" | "about:blank" => Self::Blank,
             SAMPLE => Self::River,
-            url => otherwise_net::local_address(url)
+            text => otherwise_net::resolve_address_bar(text, true)
                 .map(Self::Local)
                 .unwrap_or(Self::Blocked),
         }
@@ -240,6 +251,7 @@ impl Tab {
     }
     pub fn navigate(&mut self, input: &str) {
         let next = Page::resolve(input);
+        let typed = input.trim().to_owned();
         if next != self.page {
             self.past.push((self.page.clone(), self.scroll));
             if self.past.len() > 128 {
@@ -247,7 +259,12 @@ impl Tab {
             }
             self.future.clear();
         }
+        let invalid = next == Page::Blocked;
         self.load(next);
+        if invalid {
+            // Keep what the user typed so they can fix it. Never show a made-up address.
+            self.draft = typed;
+        }
     }
     fn load(&mut self, page: Page) {
         self.renderer = None;
@@ -278,6 +295,7 @@ impl Tab {
 pub struct Tabs {
     pub items: Vec<Tab>,
     pub active: usize,
+    closed: Vec<Page>,
 }
 impl Default for Tabs {
     fn default() -> Self {
@@ -295,7 +313,20 @@ impl Tabs {
         Self {
             items: vec![Tab::default()],
             active: 0,
+            closed: Vec::new(),
         }
+    }
+    pub fn can_reopen(&self) -> bool {
+        !self.closed.is_empty()
+    }
+    /// Opens the most recently closed tab again at its address.
+    pub fn reopen(&mut self) -> bool {
+        let Some(page) = self.closed.pop() else {
+            return false;
+        };
+        self.add();
+        self.current().navigate(page.address());
+        true
     }
     pub fn apply_memory_pressure(
         &mut self,
@@ -354,7 +385,13 @@ impl Tabs {
         if self.items.len() == 1 {
             return true;
         }
-        self.items.remove(i);
+        let gone = self.items.remove(i);
+        if gone.page != Page::Blank {
+            self.closed.push(gone.page.clone());
+            if self.closed.len() > 16 {
+                self.closed.remove(0);
+            }
+        }
         if i < self.active || self.active == self.items.len() {
             self.active -= 1;
         }
@@ -369,9 +406,9 @@ mod tests {
         let mut t = Tab::default();
         t.step(false);
         t.navigate(SAMPLE);
-        t.navigate("https://example.org/?private");
+        t.navigate("javascript:alert(1)");
         assert_eq!(t.page, Page::Blocked);
-        assert!(!t.draft.contains("private"));
+        assert_eq!(t.draft, "javascript:alert(1)");
         t.step(false);
         assert_eq!(t.page, Page::River);
         t.step(true);
@@ -382,17 +419,46 @@ mod tests {
         assert_eq!(t.page, Page::Blank);
     }
     #[test]
-    fn only_exact_local_routes() {
+    fn only_safe_routes() {
         for u in [
             "otherwise:river/../",
             "file:///C:/",
             "javascript:alert(1)",
-            "https://music.youtube.com",
+            "http://music.youtube.com",
+            "https://192.168.0.1/",
             "otherwise:river?x",
-            "tìm kiếm",
         ] {
-            assert_eq!(Page::resolve(u), Page::Blocked);
+            assert_eq!(Page::resolve(u), Page::Blocked, "{u}");
         }
+        assert_eq!(
+            Page::resolve("https://music.youtube.com"),
+            Page::Local("https://music.youtube.com/".into())
+        );
+        assert!(
+            matches!(Page::resolve("tìm kiếm"), Page::Local(u) if u.contains("google.com/search"))
+        );
+        assert_eq!(
+            Page::resolve("vnexpress.net"),
+            Page::Local("https://vnexpress.net/".into())
+        );
+    }
+    #[test]
+    fn labels_show_site_only_and_closed_tabs_reopen() {
+        assert_eq!(
+            Page::Local("https://www.vnexpress.net/bai?token=secret".into()).label(),
+            "vnexpress.net"
+        );
+        assert_eq!(Page::Blank.label(), "Tab mới");
+        let mut t = Tabs::new();
+        t.current().navigate(SAMPLE);
+        t.add();
+        assert!(!t.can_reopen());
+        t.close(0);
+        assert!(t.can_reopen());
+        assert!(t.reopen());
+        assert_eq!(t.current().page, Page::River);
+        assert!(!t.can_reopen());
+        assert!(!t.reopen());
     }
     #[test]
     fn tab_identity() {

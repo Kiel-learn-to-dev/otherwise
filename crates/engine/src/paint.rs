@@ -80,7 +80,7 @@ pub fn build(d: &Document, width: f32) -> Option<List> {
             continue;
         }
         if commands.len() >= 4096 {
-            return None;
+            break;
         }
         commands.push(Command {
             rect: b.rect,

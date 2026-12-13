@@ -41,7 +41,7 @@ fn ok(body: &str) -> String {
 fn every_hop_is_filtered() {
     let (url, server) = server(vec![
         redirect("/next"),
-        redirect("https://example.org/?secret"),
+        redirect("http://example.org/?secret"),
     ]);
     assert_eq!(Broker::new().get(&url).unwrap_err(), Error::Denied);
     assert_eq!(server.join().unwrap().len(), 2);
@@ -82,9 +82,32 @@ fn no_prefetch_or_credentials() {
     );
 }
 #[test]
+fn declared_latin1_documents_are_decoded() {
+    // 0xF2 is "ò" in ISO-8859-1 and invalid as UTF-8 on its own.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let task = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        for line in BufReader::new(&stream).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        let body = [b'l', 0xf2, b'n', b'g'];
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=ISO-8859-1\r\nContent-Length: 4\r\nConnection: close\r\n\r\n";
+        stream.write_all(head.as_bytes()).unwrap();
+        stream.write_all(&body).unwrap();
+    });
+    assert_eq!(Broker::new().get(&url).unwrap().html, "l\u{f2}ng");
+    task.join().unwrap();
+}
+
+#[test]
 fn body_limit() {
-    let (url, server) = server(vec![ok(&"x".repeat(65537))]);
-    assert!(Broker::new().get(&url).is_err());
+    let big = "x".repeat(otherwise_net::MAX_DOCUMENT + 1);
+    let (url, server) = server(vec![ok(&big)]);
+    let page = Broker::new().get(&url).unwrap();
+    assert_eq!(page.html.len(), otherwise_net::MAX_DOCUMENT);
     server.join().unwrap();
 }
 

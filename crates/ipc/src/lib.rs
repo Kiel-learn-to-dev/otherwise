@@ -36,7 +36,7 @@ impl Kind {
     fn check(self, len: usize) -> Result<(), Error> {
         let limit = match self {
             Self::Hello | Self::Ready => 0,
-            Self::Parse => 65536,
+            Self::Parse => 1 << 20,
             Self::ModuleSource => 65540,
             Self::StorageRequest | Self::FetchRequest | Self::FetchReply => 69640,
             Self::StorageReply => 65541,

@@ -63,15 +63,22 @@ pub fn content(tab: &tabs::Tab) -> (&str, &str) {
             Some(State::Network(otherwise_net::Error::Tls)) => {
                 ("Không xác minh được TLS", "Kiểm tra chứng chỉ của máy chủ.")
             }
+            Some(State::Network(otherwise_net::Error::Blocked)) => (
+                "Trang bị bộ lọc chặn",
+                "Dùng Menu để tắt lọc cho trang này nếu cần.",
+            ),
             Some(State::Network(_)) => (
                 "Không tải được trang",
-                "Kiểm tra máy chủ thử cục bộ rồi thử lại.",
+                "Kiểm tra kết nối mạng rồi nhấn Thử lại. Địa chỉ vẫn được giữ nguyên.",
             ),
             Some(State::Failed) => ("Không thể hiển thị bài", "Tiến trình đọc bài đã dừng."),
             _ => ("Đang mở bài…", ""),
         },
         tabs::Page::Blank => ("", ""),
-        tabs::Page::Blocked => ("Ngoại tuyến", "Mở Menu để đọc bài mẫu trên máy."),
+        tabs::Page::Blocked => (
+            "Không mở được địa chỉ này",
+            "Nhập địa chỉ https://, tên miền hoặc từ khóa tìm kiếm rồi nhấn Enter.",
+        ),
     }
 }
 

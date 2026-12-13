@@ -54,8 +54,12 @@ pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
     let mut order = Vec::new();
     let mut stack = vec![(d.root(), 0)];
     while let Some((h, depth)) = stack.pop() {
-        if depth > 128 || order.len() >= 8192 {
-            return None;
+        // Oversized pages degrade to their top part instead of failing outright.
+        if depth > 128 {
+            continue;
+        }
+        if order.len() >= 8192 {
+            break;
         }
         if styles[&h].display == Display::None {
             continue;

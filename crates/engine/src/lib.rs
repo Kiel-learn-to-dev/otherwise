@@ -11,13 +11,19 @@ pub struct Article {
     pub links: Vec<String>,
 }
 
+/// Largest document the engine parses. Matches the host's download cap.
+pub const MAX_SOURCE: usize = 1 << 20;
+
 pub fn parse(source: &str) -> Option<dom::Document> {
-    if source.len() > 64 * 1024 {
+    if source.len() > MAX_SOURCE {
         return None;
     }
     Some(parse_document(tree::Sink::default(), Default::default()).one(source))
 }
 pub fn read_fixture(source: &str) -> Option<Article> {
+    if source.len() > 64 * 1024 {
+        return None;
+    }
     let article = parse(source)?.article();
     (!article.heading.is_empty() && !article.paragraphs.is_empty()).then_some(article)
 }

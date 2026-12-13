@@ -36,7 +36,7 @@ fn over_limit() {
     p[29..33].copy_from_slice(&u32::MAX.to_le_bytes());
     assert_eq!(read(&p), Err(Error::Size));
     assert_eq!(
-        send(&mut vec![], DOC, Kind::Parse, &vec![0; 65537]),
+        send(&mut vec![], DOC, Kind::Parse, &vec![0; (1 << 20) + 1]),
         Err(Error::Size)
     );
 }

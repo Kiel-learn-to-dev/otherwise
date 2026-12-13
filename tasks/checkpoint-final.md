@@ -17,9 +17,9 @@ Theo SPEC §2, yêu cầu nào chưa thử trên điều kiện thực tế bên
 
 | Mã | Trạng thái | Bằng chứng tự động / cục bộ | Phần còn lại (nghiệm thu người dùng / máy thứ hai) |
 |---|---|---|---|
-| UI-01 | Chưa đạt toàn phần | Thanh công cụ Slint một thanh gồm Quay lại/Tiến/Dừng-Tải lại/Địa chỉ/Menu/Thu nhỏ-Phóng to-Đóng, nhãn truy cập, DPI 100/150/200% ([report-blank.md](../benchmarks/report-blank.md)). | Kiểm tra IME tiếng Việt tay và trình đọc màn hình; cân nhắc ẩn thanh tiêu đề OS nếu muốn bỏ viền khung Windows. |
-| NAV-01 | Chưa đạt toàn phần | Ô địa chỉ, Enter, redirect, history, phím tắt Ctrl+L/T/W/Tab, Alt+←/→, F5, F11 và bộ phân giải tìm kiếm Google tiếng Việt (`otherwise-net`). | Bật cờ mở URL công khai để kiểm thử điều hướng Internet thật. |
-| WEB-01 | Chưa đạt toàn phần | HTML/CSS/Taffy/paint, JS, Shadow DOM, WebCrypto, Fetch, scroll giữ vị trí, chữ chọn/sao chép được ở cả `painted` và `paper`. | Kiểm thử bài báo có ảnh trên VnExpress và Tuổi Trẻ. |
+| UI-01 | Đạt cục bộ, chưa thử IME/trình đọc màn hình | Cửa sổ không khung, một hàng gồm Quay lại, Tải lại/Dừng, tab/ô địa chỉ, +, ⋯ và 3 nút cửa sổ; kéo, đổi kích thước, nhấp đúp phóng to (13/12/2026, đã chụp ảnh kiểm tra). Hàng tab chỉ có khi từ 2 tab. | IME tiếng Việt tay, trình đọc màn hình, DPI 100/150/200%. |
+| NAV-01 | Đạt một phần | Ô địa chỉ nhận URL HTTPS, tên miền trần và từ khóa; giữ URL khi lỗi; Back/Forward, Ctrl+L/T/W/Tab, Alt+←/→, Alt+1–9, F5, Esc, F11. | Google Search trả trang yêu cầu JavaScript nên chưa dùng được kết quả; chuyển hướng tới tên miền khác chưa kiểm thử rộng. |
+| WEB-01 | Chưa đạt toàn phần | Tải được vnexpress.net và tuoitre.vn qua HTTPS, hiển thị chữ tiếng Việt có dấu. | Chưa có ảnh, CSS ngoài; bố cục là văn bản thô; chưa kiểm tra bài báo cụ thể và theo liên kết ngoài cùng origin. |
 | ADS-01 | Chưa đạt toàn phần | Matcher EasyList/ABPVN, ngoại lệ theo site, hoàn tác (`otherwise-net` `tests/filters.rs`, `tests/http.rs`). | Kiểm thử thực địa trên trang báo/player thật. |
 | AUTH-01 | Chưa thử (site thật) | Cookie/CORS/CSP/storage/DPAPI/WebCrypto đã qua test cục bộ (`tests/profile.rs`, `tests/crypto.rs`). | Người dùng tự đăng nhập Google thật, kiểm tra phiên sau khởi động lại và đăng xuất. |
 | PASS-01 | Chưa thử (thiết bị thật) | Kiểm tra origin/RP ID/challenge/timeout tại host (`tests/webauthn.rs`), FFI `winwebauthn` (`009-webauthn.md`). | Xác nhận và hủy passkey qua Windows Hello / khóa bảo mật thật. |

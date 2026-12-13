@@ -115,3 +115,10 @@ Chạy cổng Cargo chuẩn từng task, đối chiếu sau D4b, D6c và D8b. Ch
 
 - [x] **H1** Hàm che giấu bí mật URL/log (`redact_url`), kiểm tra log SEC-01 và bộ phân giải tìm kiếm tiếng Việt (`search_url`, `resolve_address_bar`). crates/net · S · dep G1
 - [x] **H2** Thanh điều khiển cửa sổ một thanh + nút Dừng/Tải lại + phím F11 + chữ bài đọc chọn/sao chép được. otherwise/main.rs, tabs.rs · M · dep H1
+
+### M-I · Sửa theo biên bản nghiệm thu 13/12/2026
+
+- [x] **I1** Bỏ khung Windows, một hàng theo mockup, crate `winchrome` cho kéo/đổi kích thước. otherwise/main.rs, tabs.rs, winchrome · M · dep H2
+- [x] **I2** Mở HTTPS công khai qua broker (không IP thô, không cổng lạ), giữ URL khi lỗi, nối `resolve_address_bar`. net/lib.rs, tabs.rs · M · dep I1
+- [x] **I3** Trang thật không còn làm hỏng tab: tài liệu tới 1 MiB, cắt bớt thay vì lỗi, lỗi script thường bị bỏ qua, mã hóa Latin-1. net, engine, ipc, runtime · M · dep I2
+
