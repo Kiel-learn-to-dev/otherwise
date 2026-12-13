@@ -94,3 +94,14 @@ Không so phần khung demo của mockup (dòng "Otherwise / 1·2·5 tab / Căn 
 - fmt, clippy `-D warnings` và toàn bộ test đạt.
 
 **Còn tồn tại:** không có ảnh và CSS ngoài; trang hiện dạng chữ thô. Google Search yêu cầu JavaScript nên không dùng được. Chưa đăng nhập Google, YouTube Music, passkey, video: chưa thử và với engine hiện tại nhiều khả năng chưa chạy được. IME, trình đọc màn hình, DPI 100/150/200% chưa thử tay.
+
+## Kiểm thử lại bản sửa trên nền 6f47e7c ngày 13/12/2026
+
+Bản Windows x64 trong `dist/otherwise-win64` có SHA-256 `8ACB180E66558C58694C11E15AF80EAFEDB7CB644E1BB67BF8398ADAF5C6EC9A`. Các mục trước mô tả bản cũ 7e2f0dc.
+
+- UI-01 đạt một phần. Kiểm tra bằng Slint với 1–25 tab, URL dài, cửa sổ rộng 520, 720, 1100 và 1600 px. Đã xem ảnh kết xuất bằng phần mềm ở 520 và 1100 px. Chưa xác minh cửa sổ Windows thực, DPI và IME do không kết nối được công cụ điều khiển màn hình.
+- NAV-01 đạt một phần. Kiểm tra nhập youtube.com, Enter, Ctrl+T và Ctrl+W. Đã thử tải trang thật qua broker và tiến trình renderer từ bản đóng gói.
+- VID-01 chưa đạt. Lần thử www.youtube.com nhận được tiêu đề, mô tả và 13 liên kết cùng nguồn. Khung vẽ không có chữ. Giao diện chuyển sang thông tin HTML. Engine chưa hỗ trợ đầy đủ CSP của trang, gồm Trusted Types và chính sách script dùng nonce. Không chạy được ứng dụng hoặc phát video.
+- MUS-01 chưa đạt. music.youtube.com trả về trang thông báo trình duyệt chưa được hỗ trợ. Chưa kiểm thử đăng nhập và phát nhạc.
+- Kiểm thử cục bộ xác nhận tải CSS và JavaScript cùng nguồn, kiểm tra MIME, thứ tự script và màu chữ trong khung vẽ. Tài nguyên ngoài giới hạn 64 KiB mỗi tệp, tối đa 16 yêu cầu dùng chung với import. Tài liệu HTML vượt 4 MiB bị từ chối.
+- Định dạng và Clippy đạt. Bộ kiểm thử workspace có 128 bài đạt, 8 bài bỏ qua và 0 lỗi.

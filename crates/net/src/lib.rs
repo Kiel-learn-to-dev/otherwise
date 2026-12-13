@@ -54,6 +54,7 @@ pub use cors::Credentials;
 enum Resource<'a> {
     Document,
     Module(&'a str),
+    Stylesheet(&'a str),
     Fetch(&'a str, Option<&'a str>, Credentials),
 }
 impl Default for Broker {
@@ -62,8 +63,8 @@ impl Default for Broker {
     }
 }
 
-/// Documents larger than this are cut off before parsing. The host never forwards more.
-pub const MAX_DOCUMENT: usize = 1 << 20;
+/// Reject oversized documents before parsing, including after character decoding.
+pub const MAX_DOCUMENT: usize = 4 << 20;
 
 fn public_domain(name: &str) -> bool {
     let name = name.trim_end_matches('.');
@@ -183,6 +184,24 @@ impl Broker {
         let target = resolve_link(base, path).ok_or(Error::Denied)?;
         Ok(self.fetch(&target, active, Resource::Module(base))?.html)
     }
+    pub fn subresource(
+        &self,
+        base: &str,
+        path: &str,
+        stylesheet: bool,
+        active: impl Fn() -> bool,
+    ) -> Result<String, Error> {
+        if path.trim().is_empty() || path.len() > 2048 {
+            return Err(Error::Denied);
+        }
+        let target = resolve_link(base, path).ok_or(Error::Denied)?;
+        let resource = if stylesheet {
+            Resource::Stylesheet(base)
+        } else {
+            Resource::Module(base)
+        };
+        Ok(self.fetch(&target, active, resource)?.html)
+    }
     pub fn script_cookie(&self, base: &str, set: Option<&str>) -> Result<Option<String>, Error> {
         let url = Url::parse(base).map_err(|_| Error::Denied)?;
         check(&url)?;
@@ -263,6 +282,7 @@ impl Broker {
             let (source, kind) = match resource {
                 Resource::Document => (url.as_str(), "document"),
                 Resource::Module(base) => (base, "script"),
+                Resource::Stylesheet(base) => (base, "stylesheet"),
                 Resource::Fetch(base, _, _) => (base, "xmlhttprequest"),
             };
             let exempt = self.exempt(source);
@@ -276,7 +296,7 @@ impl Broker {
             {
                 return Err(Error::Blocked);
             }
-            let module = matches!(resource, Resource::Module(_));
+            let subresource = matches!(resource, Resource::Module(_) | Resource::Stylesheet(_));
             let origin = local_origin(source).ok_or(Error::Denied)?;
             let cross = is_fetch && origin != url.origin().ascii_serialization();
             let credentials = match resource {
@@ -308,7 +328,7 @@ impl Broker {
                 self.3.lock().map_err(|_| Error::Denied)?.header(
                     &url,
                     cross_site || cross,
-                    !module && !is_fetch,
+                    !subresource && !is_fetch,
                     false,
                 )
             };
@@ -357,7 +377,7 @@ impl Broker {
             }
             match response.status().as_u16() {
                 301 | 302 | 303 | 307 | 308 => {
-                    if module || post.is_some() {
+                    if subresource || post.is_some() {
                         return Err(Error::Denied);
                     }
                     let location = response
@@ -366,6 +386,9 @@ impl Broker {
                         .and_then(|v| v.to_str().ok())
                         .ok_or(Error::Redirect)?;
                     let target = url.join(location).map_err(|_| Error::Redirect)?;
+                    if matches!(url.host(),Some(Host::Domain(_))) && !matches!(target.host(),Some(Host::Domain(_))) {
+                        return Err(Error::Denied);
+                    }
                     if url.scheme() == "https" && target.scheme() != "https" {
                         return Err(Error::Denied);
                     }
@@ -387,7 +410,7 @@ impl Broker {
                                     mime.trim().eq_ignore_ascii_case("text/html")
                                 })
                             });
-                    if module {
+                    if subresource {
                         let mime = response
                             .headers()
                             .get("content-type")
@@ -396,7 +419,14 @@ impl Broker {
                             .unwrap_or("")
                             .trim()
                             .to_ascii_lowercase();
-                        if !matches!(mime.as_str(), "application/javascript" | "text/javascript") {
+                        let valid = match resource {
+                            Resource::Stylesheet(_) => mime == "text/css",
+                            _ => matches!(
+                                mime.as_str(),
+                                "application/javascript" | "text/javascript"
+                            ),
+                        };
+                        if !valid {
                             return Err(Error::Denied);
                         }
                     }
@@ -430,10 +460,7 @@ impl Broker {
                             .map_err(|_| Error::Body)?;
                     }
                     if bytes.len() > cap {
-                        if !matches!(resource, Resource::Document) {
-                            return Err(Error::Body);
-                        }
-                        bytes.truncate(cap);
+                        return Err(Error::Body);
                     }
                     let html = if latin1 && matches!(resource, Resource::Document) {
                         // Declared Latin-1 maps byte for byte onto Unicode.
@@ -447,6 +474,9 @@ impl Broker {
                             Err(_) => return Err(Error::Body),
                         }
                     };
+                    if html.len() > cap {
+                        return Err(Error::Body);
+                    }
                     if matches!(resource, Resource::Document) && active() {
                         let mut opened = self.4.lock().map_err(|_| Error::Denied)?;
                         if opened.len() < 256 {
@@ -455,7 +485,7 @@ impl Broker {
                     }
                     return Ok(Page {
                         status,
-                        cosmetics: if module || is_fetch || exempt {
+                        cosmetics: if subresource || is_fetch || exempt {
                             String::new()
                         } else {
                             filters.cosmetics(url.as_str())
@@ -485,6 +515,16 @@ pub fn local_address(input: &str) -> Option<String> {
     let url = Url::parse(input).ok()?;
     check(&url).ok()?;
     Some(url.into())
+}
+/// Top-level clicks may leave the origin. Never let public pages navigate into
+/// the loopback fixture environment. Resource fetches still use resolve_link.
+pub fn navigation_target(base:&str,href:&str)->Option<String>{
+    let base=Url::parse(base).ok()?;
+    check(&base).ok()?;
+    let target=base.join(href.trim()).ok()?;
+    check(&target).ok()?;
+    if base.origin()!=target.origin() && !matches!(target.host(),Some(Host::Domain(_))) {return None;}
+    Some(target.into())
 }
 pub fn resolve_link(base: &str, href: &str) -> Option<String> {
     let base = Url::parse(base).ok()?;

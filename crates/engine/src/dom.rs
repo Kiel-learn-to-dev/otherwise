@@ -41,6 +41,7 @@ pub struct Document {
     pub(crate) nodes: Vec<Node>,
     free: Vec<usize>,
     cosmetics: std::collections::HashSet<String>,
+    sheets: std::collections::HashMap<Handle, String>,
     pub quirks: html5ever::tree_builder::QuirksMode,
 }
 impl Default for Document {
@@ -66,6 +67,7 @@ impl Document {
             quirks: html5ever::tree_builder::QuirksMode::NoQuirks,
             free: vec![],
             cosmetics: Default::default(),
+            sheets: Default::default(),
         }
     }
     fn handle(&self, index: usize) -> Handle {
@@ -122,6 +124,12 @@ impl Document {
                         .any(|c| self.cosmetics.contains(&format!(".{c}")))
                 }))
     }
+    pub fn set_sheet(&mut self, node: Handle, css: String) {
+        self.sheets.insert(node, css);
+    }
+    pub(crate) fn sheet(&self, node: Handle) -> Option<&str> {
+        self.sheets.get(&node).map(String::as_str)
+    }
     pub fn article(&self) -> crate::Article {
         crate::tree::project(&self.nodes)
     }
@@ -174,6 +182,17 @@ impl Document {
         if let Some(root) = self.shadow(h) {
             self.nodes[root.index].host = None;
             self.nodes[h.index].shadow = None;
+        }
+    }
+    /// Find the nearest native control for a painted descendant, including nested labels.
+    pub fn control(&self, mut h:Handle)->Option<Handle>{
+        loop {
+            match self.name(h).map(|n|n.local.as_ref()) {
+                Some("a") if self.attr(h,"href").is_some()=>return Some(h),
+                Some("button")=>return self.attr(h,"disabled").is_none().then_some(h),
+                Some(_) if self.attr(h,"role")==Some("button")=>return Some(h),
+                _=>h=self.parent(h)?,
+            }
         }
     }
     pub fn parent(&self, h: Handle) -> Option<Handle> {

@@ -78,8 +78,13 @@ pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
         if h == d.root() {
             s.width = Some(width);
         }
-        let node = if matches!(d.kind(h), Some(Kind::Text)) {
-            let text = d.text(h)?.split_whitespace().collect::<Vec<_>>().join(" ");
+        let label = match d.name(h).map(|n|n.local.as_ref()) {
+            Some("img")=>d.attr(h,"alt"),
+            Some("button"|"a") if d.children(h).all(|c| d.text(c).is_none_or(|s|s.trim().is_empty()) && d.name(c).is_none_or(|n|matches!(&*n.local,"svg"|"i")))=>d.attr(h,"aria-label").or_else(||d.attr(h,"title")),
+            _=>None,
+        }.filter(|t|!t.trim().is_empty());
+        let node = if matches!(d.kind(h), Some(Kind::Text)) || label.is_some() {
+            let text = label.unwrap_or(d.text(h)?).split_whitespace().collect::<Vec<_>>().join(" ");
             let mut builder = cx.ranged_builder(&mut fonts, &text, 1., true);
             builder.push_default(StyleProperty::FontSize(s.size));
             builder.push_default(StyleProperty::LineHeight(
@@ -93,7 +98,13 @@ pub fn layout(d: &Document, width: f32) -> Option<Vec<BoxNode>> {
                 .children(h)
                 .filter_map(|k| ids.get(&k).copied())
                 .collect::<Vec<_>>();
-            tree.new_with_children(taffy_style(s), &kids).ok()?
+            let mut style=taffy_style(s);
+            // Allow horizontal menus to wrap instead of squeezing each word to a few pixels.
+            if s.display==Display::Flex || (s.display!=Display::Grid && d.name(h).is_some_and(|n| &*n.local=="nav")) {
+                style.display=taffy::Display::Flex;
+                style.flex_wrap=taffy::FlexWrap::Wrap;
+            }
+            tree.new_with_children(style, &kids).ok()?
         };
         ids.insert(h, node);
     }

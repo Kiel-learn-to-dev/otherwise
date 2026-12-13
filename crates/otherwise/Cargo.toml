@@ -21,4 +21,5 @@ otherwise-net = { path = "../net" }
 otherwise-script = { path = "../script" }
 
 [dev-dependencies]
+i-slint-backend-testing = {version = "=1.19.1", features = ["renderer-software"]}
 tempfile = "=3.27.0"

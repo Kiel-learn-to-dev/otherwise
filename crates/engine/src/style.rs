@@ -212,7 +212,7 @@ fn rules(text: &str, out: &mut Vec<Rule>) {
         let values: Result<_, cssparser::ParseError<()>> =
             p.parse_nested_block(|p| Ok(declarations(p)));
         if let (Ok(selectors), Ok(values)) = (selectors, values) {
-            out.push(Rule { selectors, values });
+            if !values.is_empty(){out.push(Rule { selectors, values });}
         }
     }
 }
@@ -276,7 +276,9 @@ pub(crate) fn cascade(d: &Document) -> Option<Cascade> {
         if let Some(root) = d.shadow(h) {
             stack.push((root, root));
         }
-        if d.name(h).is_some_and(|n| &*n.local == "style") {
+        if let Some(css) = d.sheet(h) {
+            rules(css, sheets.entry(scope).or_default());
+        } else if d.name(h).is_some_and(|n| &*n.local == "style") {
             let text = d.children(h).filter_map(|i| d.text(i)).collect::<String>();
             rules(&text, sheets.entry(scope).or_default());
         }
@@ -327,6 +329,16 @@ pub(crate) fn cascade(d: &Document) -> Option<Cascade> {
                 "html" | "body" | "main" | "article" | "section" | "div" | "p" => {
                     style.display = Display::Block
                 }
+                "a" if d.attr(h,"href").is_some()=>style.color=0x075fa8,
+                "button" => {
+                    style.background=Some(0xeaf0ed);
+                    style.padding=6.;
+                    style.border=1.;
+                }
+                "h2"|"h3"|"h4" => {
+                    style.display=Display::Block;
+                    style.size=(style.size * if &*q.local=="h2" {1.5} else {1.2}).min(512.);
+                }
                 "h1" => {
                     style.display = Display::Block;
                     style.size = (style.size * 2.).min(512.);
@@ -336,7 +348,9 @@ pub(crate) fn cascade(d: &Document) -> Option<Cascade> {
             }
             let mut candidates = vec![];
             for rule in sheets.get(&scopes[&h]).into_iter().flatten() {
-                budget = budget.checked_sub(rule.selectors.len())?;
+                // Stop matching expensive author rules without discarding the page.
+                if rule.selectors.len()>budget {budget=0;break;}
+                budget-=rule.selectors.len();
                 if let Some(spec) = rule
                     .selectors
                     .slice()
@@ -366,7 +380,7 @@ pub(crate) fn cascade(d: &Document) -> Option<Cascade> {
         } else if !matches!(d.kind(h), Some(Kind::Text | Kind::Document)) {
             style.display = Display::None;
         }
-        if scopes[&h] == d.root() && d.hidden(h) {
+        if d.attr(h,"hidden").is_some() || (scopes[&h] == d.root() && d.hidden(h)) {
             style.display = Display::None;
         }
         styles.insert(h, style);

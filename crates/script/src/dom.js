@@ -58,6 +58,9 @@
         event.currentTarget = node;
         event.eventPhase = node === target ? 2 : capture ? 1 : 3;
         const list = listeners.get(node);
+        if (!capture && event.type === "click" && typeof node.onclick === "function") {
+          if (node.onclick.call(node, event) === false) event.preventDefault();
+        }
         for (const l of list.slice()) {
           if (l.capture !== capture || l.type !== event.type || !list.includes(l)) continue;
           if (l.once) list.splice(list.indexOf(l), 1);
@@ -339,7 +342,11 @@
   for(const name of ["addEventListener","removeEventListener","dispatchEvent"]) {
     globalThis[name] = EventTarget.prototype[name].bind(globalThis);
   }
-  return () => {
+  return (clickId) => {
+    if (clickId !== undefined) {
+      const node = weak[clickId] && deref(weak[clickId]);
+      return !!node && node.dispatchEvent(new Event("click", {bubbles:true, composed:true, cancelable:true}));
+    }
     let dead = "";
     for(let i=1; i<weak.length; ++i) {
       if (weak[i] && !deref(weak[i])) { dead += i + ","; weak[i] = null; }

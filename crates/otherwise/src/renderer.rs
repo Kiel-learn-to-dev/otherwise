@@ -129,11 +129,73 @@ fn storage_reply(
     }
 }
 
-type LayoutResult = (Pipes, Option<(engine::paint::List, bool, bool)>);
+struct FrameReply {
+    list:engine::paint::List,
+    timers:bool,
+    media:bool,
+    href:Option<String>,
+}
+type LayoutResult = (Pipes, Option<FrameReply>);
+// Windows creates and deletes AppContainer profiles synchronously. Keep both operations
+// off the window thread, including cancellation while a launch is still queued.
+type Job = Box<dyn FnOnce() + Send>;
+fn lifecycle() -> &'static std::sync::mpsc::Sender<Job> {
+    static QUEUE: std::sync::OnceLock<std::sync::mpsc::Sender<Job>> = std::sync::OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        std::thread::Builder::new().name("sandbox-lifecycle".into()).spawn(move || {
+            for job in rx {job();}
+        }).expect("sandbox lifecycle worker");
+        tx
+    })
+}
+
+pub fn finish_cleanup() {
+    let (tx,rx)=ipc::queue();
+    if lifecycle().send(Box::new(move || {let _=tx.send(());})).is_ok() {
+        let _=rx.recv();
+    }
+}
+
+pub(crate) struct Launch {
+    result: Receiver<io::Result<Renderer>>,
+    active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+impl Drop for Launch {
+    fn drop(&mut self) {
+        self.active.store(false,std::sync::atomic::Ordering::Release);
+    }
+}
+impl Launch {
+    pub fn start(exe:&Path,doc:Document,address:Option<String>,auth:Option<std::sync::Arc<dyn crate::webauthn::Authenticator>>) -> Self {
+        let exe=exe.to_owned();
+        let (tx,result)=ipc::queue();
+        let active=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let live=active.clone();
+        let _=lifecycle().send(Box::new(move || {
+            if !live.load(std::sync::atomic::Ordering::Acquire) {return;}
+            let result=Renderer::open_if_active(&exe,doc,address,auth,live);
+            let _=tx.send(result);
+        }));
+        Self{result,active}
+    }
+    pub fn poll(&mut self)->Option<io::Result<Renderer>> {
+        match self.result.try_recv() {
+            Ok(result)=>{
+                // Transfer cancellation ownership to the renderer.
+                self.active=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                Some(result)
+            }
+            Err(TryRecvError::Empty)=>None,
+            Err(_)=>Some(Err(io::ErrorKind::BrokenPipe.into())),
+        }
+    }
+}
+
 pub struct Renderer {
     layout: Option<Receiver<LayoutResult>>,
     pipes: Option<Pipes>,
-    child: winsandbox::Process,
+    child: Option<winsandbox::Process>,
     doc: Document,
     deadline: Instant,
     result: Receiver<(Option<State>, Pipes, Option<String>)>,
@@ -143,6 +205,8 @@ pub struct Renderer {
     cancel: std::sync::Arc<crate::webauthn::Cancellation>,
     ready: bool,
     pub timers: bool,
+    pub(crate) click:Option<u32>,
+    pub(crate) href:Option<String>,
     pub media_active: bool,
 }
 impl Renderer {
@@ -158,10 +222,13 @@ impl Renderer {
         address: Option<String>,
         authenticator: Option<std::sync::Arc<dyn crate::webauthn::Authenticator>>,
     ) -> io::Result<Self> {
+        Self::open_if_active(exe,doc,address,authenticator,std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)))
+    }
+    fn open_if_active(exe:&Path,doc:Document,address:Option<String>,authenticator:Option<std::sync::Arc<dyn crate::webauthn::Authenticator>>,active:std::sync::Arc<std::sync::atomic::AtomicBool>)->io::Result<Self>{
         let args = format!("--renderer {} {} {}", doc.tab, doc.id, doc.generation);
         let child = winsandbox::launch(exe, &args)?;
         let (tx, result) = ipc::queue();
-        let active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        if !active.load(std::sync::atomic::Ordering::Acquire) {return Err(io::ErrorKind::Interrupted.into());}
         let cancel = std::sync::Arc::new(crate::webauthn::Cancellation::new());
         let auth = authenticator.unwrap_or_else(|| {
             AUTHENTICATOR
@@ -180,16 +247,17 @@ impl Renderer {
             result,
             ready: false,
             timers: false,
+            click:None,href:None,
             media_active: false,
-            child,
+            child:Some(child),
         };
         let mut input = renderer
-            .child
+            .child.as_mut().unwrap()
             .stdin
             .take()
             .ok_or(io::ErrorKind::BrokenPipe)?;
         let mut output = renderer
-            .child
+            .child.as_mut().unwrap()
             .stdout
             .take()
             .ok_or(io::ErrorKind::BrokenPipe)?;
@@ -259,15 +327,22 @@ impl Renderer {
                         }
                         let access = authority.as_ref().ok_or(Error::Permission)?;
                         let base = access.base(doc)?;
-                        let path = std::str::from_utf8(ipc::numbered(&request, i + 1)?)
-                            .map_err(|_| Error::Permission)?;
-                        let source = BROKER
-                            .get()
-                            .ok_or(Error::Permission)?
-                            .module(base, path, || {
-                                active.load(std::sync::atomic::Ordering::Acquire)
-                            })
-                            .map_err(|_| Error::Permission)?;
+                        let (&kind, path) = ipc::numbered(&request, i + 1)?
+                            .split_first()
+                            .ok_or(Error::Size)?;
+                        let path = std::str::from_utf8(path).map_err(|_| Error::Permission)?;
+                        let broker = BROKER.get().ok_or(Error::Permission)?;
+                        let current = || active.load(std::sync::atomic::Ordering::Acquire);
+                        let source = match kind {
+                            0 => broker
+                                .module(base, path, current)
+                                .map_err(|_| Error::Permission)?,
+                            // Missing or blocked scripts and sheets must not abort the document.
+                            1 | 2 => broker
+                                .subresource(base, path, kind == 2, current)
+                                .unwrap_or_default(),
+                            _ => return Err(Error::Permission),
+                        };
                         access.origin(doc)?;
                         ipc::send_numbered(
                             &mut input,
@@ -439,17 +514,21 @@ impl Renderer {
             })?;
         Ok(renderer)
     }
+    pub fn needs_frame(&self)->bool{
+        self.timers || self.layout.is_some() || self.click.is_some()
+    }
     pub fn layout(&mut self, width: f32) -> io::Result<Option<engine::paint::List>> {
         if let Some(rx) = &self.layout {
             match rx.try_recv() {
                 Ok((pipes, frame)) => {
                     self.pipes = Some(pipes);
                     self.layout = None;
-                    let (frame, timers, media) = frame.ok_or(io::ErrorKind::InvalidData)?;
-                    self.timers = timers;
-                    self.media_active = media;
-                    if frame.width == width {
-                        return Ok(Some(frame));
+                    let reply=frame.ok_or(io::ErrorKind::InvalidData)?;
+                    self.timers=reply.timers;
+                    self.media_active=reply.media;
+                    self.href=reply.href;
+                    if reply.list.width==width || self.href.is_some() {
+                        return Ok(Some(reply.list));
                     }
                 }
                 Err(TryRecvError::Empty) if Instant::now() < self.deadline => return Ok(None),
@@ -460,6 +539,7 @@ impl Renderer {
             return Ok(None);
         };
         let doc = self.doc;
+        let click=self.click.take();
         let (tx, rx) = ipc::queue();
         std::thread::Builder::new()
             .name("layout-ipc".into())
@@ -469,7 +549,12 @@ impl Renderer {
                     .ok()
                     .and_then(|mut writer| {
                         pending.store(true, std::sync::atomic::Ordering::Release);
-                        send(&mut *writer, doc, Kind::Viewport, &width.to_le_bytes()).ok()
+                        if let Some(id)=click {
+                            let data=[width.to_le_bytes(),id.to_le_bytes()].concat();
+                            send(&mut *writer,doc,Kind::Activate,&data).ok()
+                        } else {
+                            send(&mut *writer, doc, Kind::Viewport, &width.to_le_bytes()).ok()
+                        }
                     })
                     .and_then(|_| output.recv_timeout(Duration::from_secs(5)).ok())
                     .and_then(|bytes| {
@@ -477,11 +562,17 @@ impl Renderer {
                         if flag > 3 {
                             return None;
                         }
-                        Some((
-                            crate::frame::decode(body, width)?,
-                            (flag & 1) != 0,
-                            (flag & 2) != 0,
-                        ))
+                        let (len,body)=body.split_first_chunk::<2>()?;
+                        let length=u16::from_le_bytes(*len) as usize;
+                        if length>4096 || (length>0 && click.is_none()) {return None;}
+                        let (href,data)=body.split_at_checked(length)?;
+                        let href=std::str::from_utf8(href).ok()?;
+                        Some(FrameReply{
+                            list:crate::frame::decode(data,width)?,
+                            timers:flag & 1 != 0,
+                            media:flag & 2 != 0,
+                            href:(!href.is_empty()).then(|| href.to_owned()),
+                        })
                     });
                 let _ = tx.try_send(((input, output, pending), frame));
             })?;
@@ -490,24 +581,24 @@ impl Renderer {
         Ok(None)
     }
     pub fn exited(&mut self) -> bool {
-        !matches!(self.child.wait(Duration::ZERO), Ok(None))
+        self.child.as_ref().is_none_or(|child| !matches!(child.wait(Duration::ZERO), Ok(None)))
     }
     pub fn stop(&mut self) {
         self.active
             .store(false, std::sync::atomic::Ordering::Release);
         self.cancel.cancel();
-        self.child.stop();
+        if let Some(child)=self.child.take() {
+            let _=lifecycle().send(Box::new(move ||drop(child)));
+        }
     }
     pub fn poll(&mut self, current: Document) -> State {
         if current != self.doc {
             self.stop();
             return State::Discarded;
         }
-        if self.exited() {
-            return State::Failed;
-        }
+        if self.child.is_none() {return State::Failed;}
         if self.ready {
-            return State::Unchanged;
+            return if self.exited(){State::Failed}else{State::Unchanged};
         }
         match self.result.try_recv() {
             Ok((Some(article), input, address)) => {

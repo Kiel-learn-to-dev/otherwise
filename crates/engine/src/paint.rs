@@ -11,6 +11,7 @@ pub struct Command {
     pub border: f32,
     pub size: f32,
     pub text: String,
+    pub action: u32,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct List {
@@ -67,6 +68,9 @@ impl List {
     }
 }
 pub fn build(d: &Document, width: f32) -> Option<List> {
+    build_interactive(d,width,|_|0)
+}
+pub fn build_interactive(d:&Document,width:f32,mut register:impl FnMut(crate::dom::Handle)->u32)->Option<List>{
     let boxes = layout::layout(d, width)?;
     let mut height = 0f32;
     let mut commands = Vec::new();
@@ -88,6 +92,7 @@ pub fn build(d: &Document, width: f32) -> Option<List> {
             fill: s.background,
             border: s.border,
             size: s.size,
+            action:d.control(b.handle).map(&mut register).unwrap_or(0),
             text: b.text,
         });
     }

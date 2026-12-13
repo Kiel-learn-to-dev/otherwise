@@ -64,6 +64,13 @@ impl Realm {
         crate::media::attach_elements(&mut self.cx)?;
         Ok(())
     }
+    pub fn click(&mut self,h:Handle)->JsResult<bool>{
+        let id=*self.cx.get_data::<RefCell<Bridge>>().ok_or_else(invalid)?.borrow().ids.get(&h).ok_or_else(invalid)?;
+        let dispatch=self.sweep.as_ref().ok_or_else(invalid)?;
+        let allowed=dispatch.call(&JsValue::undefined(),&[JsValue::from(id)],&mut self.cx)?.to_boolean();
+        self.cx.run_jobs()?;
+        Ok(allowed)
+    }
     pub fn collect_detached(&mut self) -> JsResult<usize> {
         self.cx.clear_kept_objects();
         boa_engine::gc::force_collect();

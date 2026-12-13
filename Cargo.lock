@@ -3455,6 +3455,7 @@ name = "otherwise"
 version = "0.1.0"
 dependencies = [
  "engine",
+ "i-slint-backend-testing",
  "ipc",
  "otherwise-net",
  "otherwise-script",

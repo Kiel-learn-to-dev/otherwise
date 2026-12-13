@@ -36,7 +36,7 @@ fn over_limit() {
     p[29..33].copy_from_slice(&u32::MAX.to_le_bytes());
     assert_eq!(read(&p), Err(Error::Size));
     assert_eq!(
-        send(&mut vec![], DOC, Kind::Parse, &vec![0; (1 << 20) + 1]),
+        send(&mut vec![], DOC, Kind::Parse, &vec![0; (4 << 20) + 1]),
         Err(Error::Size)
     );
 }
@@ -102,7 +102,7 @@ fn multiplexed_reply() {
     assert_eq!(numbered(&data, 2), Err(Error::Stale));
     assert_eq!(numbered(&[], 1), Err(Error::Truncated));
     assert_eq!(
-        send_numbered(&mut vec![], DOC, Kind::ModuleRequest, 1, &[0; 2049]),
+        send_numbered(&mut vec![], DOC, Kind::ModuleRequest, 1, &[0; 2050]),
         Err(Error::Size)
     );
     assert_eq!(

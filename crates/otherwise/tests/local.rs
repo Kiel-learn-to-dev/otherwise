@@ -159,23 +159,83 @@ fn upstream() {
 
 #[test]
 fn module_from_page_directory() {
+    let tab = load_resources(&[
+        (
+            "/site/home",
+            "text/html",
+            "<h1>Sông</h1><p id='msg'>old</p><script type=module>import {text} from './data.js';document.getElementById('msg').textContent=text</script>",
+        ),
+        (
+            "/site/data.js",
+            "text/javascript",
+            "export const text='đã tải';",
+        ),
+    ]);
+    assert_eq!(otherwise::content(&tab).1, "đã tải");
+}
+
+#[test]
+fn external_script_and_stylesheet_reach_paint() {
+    let mut tab = load_resources(&[
+        (
+            "/site/home",
+            "text/html",
+            r#"<link rel="stylesheet" href="./app.css">
+        <p id="msg">A</p><script src="/init.js?v=2"></script>
+        <script src="wrong.js"></script>
+        <script defer src="end.js"></script>
+        <script>document.getElementById('msg').textContent+='C'</script>"#,
+        ),
+        ("/site/app.css", "text/css", "p { color: #123456 }"),
+        (
+            "/init.js?v=2",
+            "application/javascript",
+            "document.getElementById('msg').textContent+='B'",
+        ),
+        (
+            "/site/wrong.js",
+            "text/html",
+            "document.getElementById('msg').textContent='wrong'",
+        ),
+        (
+            "/site/end.js",
+            "text/javascript",
+            "document.getElementById('msg').textContent+='D'",
+        ),
+    ]);
+    assert_eq!(otherwise::content(&tab).1, "ABCD");
+    let start = Instant::now();
+    while tab.frame.is_none() {
+        tab.update_layout(600.);
+        assert!(start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        tab.frame
+            .unwrap()
+            .commands
+            .iter()
+            .any(|c| c.text == "ABCD" && c.color == 0x123456)
+    );
+}
+
+#[test]
+fn static_application_keeps_title_and_description() {
+    let tab = load_resources(&[(
+        "/site/home",
+        "text/html",
+        r#"<title>Thư viện</title><meta name="description" content="Đọc sách"><main></main>"#,
+    )]);
+    assert_eq!(otherwise::content(&tab), ("Thư viện", "Đọc sách"));
+}
+
+fn load_resources(resources: &'static [(&str, &str, &str)]) -> Tab {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = server.local_addr().unwrap();
     let task = thread::spawn(move || {
         server.set_nonblocking(true).unwrap();
         let start = Instant::now();
-        for (path, mime, body) in [
-            (
-                "/site/home",
-                "text/html",
-                "<h1>Sông</h1><p id='msg'>old</p><script type=module>import {text} from './data.js';document.getElementById('msg').textContent=text</script>",
-            ),
-            (
-                "/site/data.js",
-                "text/javascript",
-                "export const text='đã tải';",
-            ),
-        ] {
+        for &(path, mime, body) in resources {
             let mut stream = loop {
                 if let Ok((s, _)) = server.accept() {
                     break s;
@@ -200,8 +260,8 @@ fn module_from_page_directory() {
     let mut tab = Tab::default();
     tab.navigate(&format!("http://{addr}/site/home"));
     load(&mut tab);
-    assert_eq!(otherwise::content(&tab).1, "đã tải");
     task.join().unwrap();
+    tab
 }
 
 #[test]
@@ -395,4 +455,67 @@ fn connect_policy_rejects_before_transport() {
         server.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+fn wait_for_frame(tab:&mut Tab) {
+    let start=Instant::now();
+    while !tab.update_layout(620.) {
+        assert!(start.elapsed()<Duration::from_secs(6),"missing frame");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+#[test]
+fn painted_buttons_and_links_dispatch_before_navigation() {
+    let mut tab=load_resources(&[("/site/home","text/html",r#"
+    <button id="edit">Edit</button><p id="msg">Ready</p>
+    <a id="cancel" href="/wrong"><b>Cancel</b></a>
+    <a href="https://example.org/news"><span>Next</span></a>
+    <script>
+        const msg=document.getElementById("msg");
+        document.getElementById("edit").addEventListener("click",()=>msg.textContent="Edited");
+        document.getElementById("cancel").onclick=e=>{e.preventDefault();msg.textContent="Cancelled";};
+    </script>"#)]);
+    wait_for_frame(&mut tab);
+    let token=|tab:&Tab,text:&str|tab.frame.as_ref().unwrap().commands.iter().find(|c|c.text==text).unwrap().action;
+    for (label,result) in [("Edit","Edited"),("Cancel","Cancelled")] {
+        let id=token(&tab,label);
+        assert_ne!(id,0);
+        tab.activate(id);
+        wait_for_frame(&mut tab);
+        assert_eq!(token(&tab,result),0);
+        assert!(tab.page.address().ends_with("/site/home"));
+    }
+    tab.activate(token(&tab,"Next"));
+    wait_for_frame(&mut tab);
+    assert_eq!(tab.page.address(),"https://example.org/news");
+    tab.step(false);
+    assert!(tab.page.address().ends_with("/site/home"));
+}
+
+#[test]
+fn cancel_stalled_navigation_without_waiting_for_server() {
+    let server=TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let mut tab=Tab::default();
+    tab.navigate(&format!("http://{}/slow",server.local_addr().unwrap()));
+    let exe=env!("CARGO_BIN_EXE_otherwise").as_ref();
+    tab.start_navigation(exe);
+    let start=Instant::now();
+    let _stalled=loop{
+        tab.poll();
+        if let Ok((socket,_))=server.accept(){break socket;}
+        assert!(start.elapsed()<Duration::from_secs(6));
+        thread::sleep(Duration::from_millis(10));
+    };
+    let start=Instant::now();
+    tab.stop_loading();
+    for _ in 0..8 {tab.reload();tab.start_navigation(exe);tab.stop_loading();}
+    tab.navigate(otherwise::tabs::SAMPLE);
+    tab.start_navigation(exe);
+    assert!(start.elapsed()<Duration::from_millis(300));
+    while !tab.poll(){
+        assert!(start.elapsed()<Duration::from_secs(6));
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(otherwise::content(&tab).0.contains("Bến đò"));
 }

@@ -22,7 +22,7 @@ pub fn encode(frame: &List) -> Vec<u8> {
         ] {
             data.extend(f.to_le_bytes());
         }
-        for n in [c.color, c.fill.unwrap_or(u32::MAX), c.text.len() as u32] {
+        for n in [c.action,c.color, c.fill.unwrap_or(u32::MAX), c.text.len() as u32] {
             data.extend(n.to_le_bytes());
         }
         data.extend(c.text.as_bytes());
@@ -57,6 +57,7 @@ pub fn decode(mut data: &[u8], width: f32) -> Option<List> {
         };
         let border = scalar(&mut data, 64.)?;
         let size = scalar(&mut data, 512.)?;
+        let action=number(&mut data)?;
         let color = number(&mut data)?;
         let fill = number(&mut data)?;
         if color > 0xffffff
@@ -70,6 +71,7 @@ pub fn decode(mut data: &[u8], width: f32) -> Option<List> {
         data = rest;
         commands.push(Command {
             rect,
+            action,
             color,
             fill: (fill != u32::MAX).then_some(fill),
             border,

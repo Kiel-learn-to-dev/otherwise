@@ -67,12 +67,16 @@ pub fn content(tab: &tabs::Tab) -> (&str, &str) {
                 "Trang bị bộ lọc chặn",
                 "Dùng Menu để tắt lọc cho trang này nếu cần.",
             ),
+            Some(State::Network(otherwise_net::Error::Body)) => (
+                "Không đọc được nội dung trang",
+                "Dữ liệu tải về bị lỗi hoặc tài liệu vượt quá giới hạn 4 MiB.",
+            ),
             Some(State::Network(_)) => (
                 "Không tải được trang",
                 "Kiểm tra kết nối mạng rồi nhấn Thử lại. Địa chỉ vẫn được giữ nguyên.",
             ),
-            Some(State::Failed) => ("Không thể hiển thị bài", "Tiến trình đọc bài đã dừng."),
-            _ => ("Đang mở bài…", ""),
+            Some(State::Failed) => ("Không thể hiển thị trang", "Tiến trình hiển thị đã dừng."),
+            _ => ("Đang tải trang…", ""),
         },
         tabs::Page::Blank => ("", ""),
         tabs::Page::Blocked => (

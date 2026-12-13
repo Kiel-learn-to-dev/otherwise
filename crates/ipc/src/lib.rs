@@ -30,19 +30,21 @@ pub enum Kind {
     FetchReply,
     WebAuthnRequest,
     WebAuthnReply,
+    Activate,
 }
 
 impl Kind {
     fn check(self, len: usize) -> Result<(), Error> {
         let limit = match self {
             Self::Hello | Self::Ready => 0,
-            Self::Parse => 1 << 20,
+            Self::Parse => 4 << 20,
             Self::ModuleSource => 65540,
             Self::StorageRequest | Self::FetchRequest | Self::FetchReply => 69640,
             Self::StorageReply => 65541,
-            Self::ModuleRequest => 2052,
+            Self::ModuleRequest => 2053,
             Self::ScriptPolicy => 1,
             Self::Viewport => 4,
+            Self::Activate => 8,
             Self::WebAuthnRequest | Self::WebAuthnReply => 16384,
             Self::Article | Self::Frame | Self::Cosmetics => 262144,
         };

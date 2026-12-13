@@ -12,7 +12,7 @@ pub struct Article {
 }
 
 /// Largest document the engine parses. Matches the host's download cap.
-pub const MAX_SOURCE: usize = 1 << 20;
+pub const MAX_SOURCE: usize = 4 << 20;
 
 pub fn parse(source: &str) -> Option<dom::Document> {
     if source.len() > MAX_SOURCE {

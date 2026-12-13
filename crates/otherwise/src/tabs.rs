@@ -74,6 +74,7 @@ impl Page {
 pub struct Tab {
     pub page: Page,
     renderer: Option<Renderer>,
+    launch: Option<crate::renderer::Launch>,
     identity: Identity,
     pub article: Option<State>,
     pub frame: Option<engine::paint::List>,
@@ -99,7 +100,8 @@ impl Tab {
     }
     pub fn stop_loading(&mut self) {
         if self.loading() {
-            self.renderer = None;
+            self.launch = None;
+        self.renderer = None;
             self.identity.0.generation += 1;
             self.article = Some(State::Failed);
         }
@@ -116,6 +118,7 @@ impl Tab {
         })
     }
     pub fn discard(&mut self) {
+        self.launch = None;
         self.renderer = None;
         self.frame = None;
         self.article = None;
@@ -126,6 +129,16 @@ impl Tab {
     pub fn set_authenticator(&mut self, auth: std::sync::Arc<dyn crate::webauthn::Authenticator>) {
         self.authenticator = Some(auth);
     }
+    pub fn start_navigation(&mut self, exe:&std::path::Path) {
+        if self.article.is_some(){return;}
+        let address=match &self.page {
+            Page::River=>None,
+            Page::Local(url)=>Some(url.clone()),
+            _=>return,
+        };
+        self.launch=Some(crate::renderer::Launch::start(exe,self.document(),address,self.authenticator.clone()));
+        self.article=Some(State::Loading);
+    }
     pub fn ensure_renderer(&mut self, exe: &std::path::Path) {
         if !matches!(self.page, Page::River | Page::Local(_)) || self.article.is_some() {
             return;
@@ -134,12 +147,10 @@ impl Tab {
             Page::Local(url) => Some(url.clone()),
             _ => None,
         };
-        match Renderer::open_with_authenticator(
-            exe,
-            self.document(),
-            address,
-            self.authenticator.clone(),
-        ) {
+        self.accept_renderer(Renderer::open_with_authenticator(exe,self.document(),address,self.authenticator.clone()));
+    }
+    fn accept_renderer(&mut self,result:std::io::Result<Renderer>) {
+        match result {
             Ok(worker) => {
                 self.renderer = Some(worker);
                 self.article = Some(State::Loading);
@@ -158,11 +169,17 @@ impl Tab {
             }
         }
     }
+    pub fn activate(&mut self,id:u32) {
+        if id!=0 && self.frame.as_ref().is_some_and(|f|f.commands.iter().any(|c|c.action==id))
+            && let Some(r)=self.renderer.as_mut() {
+            r.click=Some(id);
+        }
+    }
     pub fn update_layout(&mut self, width: f32) -> bool {
         if !matches!(self.page, Page::Local(_))
             || !matches!(self.article, Some(State::Ready(..)))
             || (self.frame.as_ref().is_some_and(|f| f.width == width)
-                && !self.renderer.as_ref().is_some_and(|r| r.timers))
+                && !self.renderer.as_ref().is_some_and(|r| r.needs_frame()))
             || !(1. ..=16384.).contains(&width)
         {
             return false;
@@ -173,13 +190,18 @@ impl Tab {
         match r.layout(width) {
             Ok(None) => return false,
             Ok(Some(frame)) => {
+                if let Some(href)=r.href.take() && let Some(target)=otherwise_net::navigation_target(self.page.address(),&href) {
+                    self.navigate(&target);
+                    return true;
+                }
                 if let Some(previous) = self.frame.as_mut() {
                     return !previous.update(frame).regions.is_empty();
                 }
                 self.frame = Some(frame);
             }
             Err(_) => {
-                self.renderer = None;
+                self.launch = None;
+        self.renderer = None;
                 self.frame = None;
                 self.article = Some(State::Failed);
             }
@@ -187,6 +209,12 @@ impl Tab {
         true
     }
     pub fn poll(&mut self) -> bool {
+        if let Some(launch)=self.launch.as_mut(){
+            let Some(result)=launch.poll() else {return false;};
+            self.launch=None;
+            self.accept_renderer(result);
+            if !self.loading(){return true;}
+        }
         let current = self.document();
         let Some(worker) = self.renderer.as_mut() else {
             return false;
@@ -194,16 +222,19 @@ impl Tab {
         match worker.poll(current) {
             State::Loading | State::Unchanged => return false,
             State::Discarded => {
-                self.renderer = None;
+                self.launch = None;
+        self.renderer = None;
                 return false;
             }
             State::Failed => {
-                self.renderer = None;
+                self.launch = None;
+        self.renderer = None;
                 self.frame = None;
                 self.article = Some(State::Failed);
             }
             State::Network(err) => {
-                self.renderer = None;
+                self.launch = None;
+        self.renderer = None;
                 self.article = Some(State::Network(err));
             }
             state => {
@@ -226,7 +257,7 @@ impl Tab {
         match (&self.page, &self.article) {
             (Page::Local(base), Some(State::Ready(_, _, links))) => links
                 .iter()
-                .filter_map(|href| otherwise_net::resolve_link(base, href))
+                .filter_map(|href| otherwise_net::navigation_target(base, href))
                 .collect(),
             _ => vec![],
         }
@@ -267,6 +298,7 @@ impl Tab {
         }
     }
     fn load(&mut self, page: Page) {
+        self.launch = None;
         self.renderer = None;
         self.frame = None;
         self.article = None;

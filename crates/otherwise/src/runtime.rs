@@ -6,6 +6,7 @@ use std::{io, sync::mpsc::RecvTimeoutError, time::Instant};
 
 enum Input {
     Viewport(f32),
+    Activate(f32,u32),
     Fetch(Vec<u8>),
     WebAuthn(Vec<u8>),
 }
@@ -15,7 +16,7 @@ enum Runtime {
 }
 impl Runtime {
     fn start(
-        document: Document,
+        mut document: Document,
         allow: bool,
         id: Identity,
         replies: std::sync::mpsc::Receiver<Vec<u8>>,
@@ -26,6 +27,7 @@ impl Runtime {
         }
         let mut stack = vec![document.root()];
         let mut scripts = vec![];
+        let mut sheets = vec![];
         while let Some(node) = stack.pop() {
             if let Some(name) = document.name(node) {
                 match &*name.local {
@@ -36,47 +38,64 @@ impl Runtime {
                     {
                         return Ok(Self::Static(document));
                     }
-                    "script"
-                        if document.attr(node, "src").is_none()
+                    "template" | "noscript" => continue,
+                    "script" | "link" if document.attr(node, "integrity").is_some() => continue,
+                    "link"
+                        if document
+                            .attr(node, "rel")
+                            .is_some_and(|v| v.trim().eq_ignore_ascii_case("stylesheet"))
+                            && document.attr(node, "disabled").is_none()
                             && matches!(
-                                document.attr(node, "type").unwrap_or("").trim(),
-                                "" | "text/javascript" | "application/javascript" | "module"
+                                document.attr(node, "media").unwrap_or("").trim(),
+                                "" | "screen" | "all"
                             ) =>
                     {
-                        scripts.push((
-                            document
-                                .attr(node, "type")
-                                .is_some_and(|t| t.trim() == "module"),
-                            document
-                                .children(node)
-                                .filter_map(|c| document.text(c))
-                                .collect::<String>(),
-                        ));
-                        if scripts.len() > 64 {
-                            // Script-heavy pages are shown as static text.
-                            return Ok(Self::Static(document));
+                        if let Some(path) = document.attr(node, "href")
+                            && sheets.len() < 16
+                        {
+                            sheets.push((node, path.to_owned()));
                         }
                     }
-                    "template" | "noscript" => continue,
+                    "script" => {
+                        let ty = document
+                            .attr(node, "type")
+                            .unwrap_or("")
+                            .trim()
+                            .to_ascii_lowercase();
+                        if matches!(
+                            ty.as_str(),
+                            "" | "text/javascript" | "application/javascript" | "module"
+                        ) && scripts.len() < 64
+                        {
+                            let src = document.attr(node, "src").map(str::to_owned);
+                            let module = ty == "module";
+                            let deferred =
+                                module || (src.is_some() && document.attr(node, "defer").is_some());
+                            scripts.push((deferred, module, node, src));
+                        }
+                    }
                     _ => {}
                 }
             }
             let children = document.children(node).collect::<Vec<_>>();
             stack.extend(children.into_iter().rev());
         }
-        if scripts.is_empty() {
-            return Ok(Self::Static(document));
-        }
+        // Share a monotonic sequence and the broker's request budget with ES imports.
         let sequence = std::cell::Cell::new(0u32);
-        let mut realm = Realm::with_modules(move |path| {
-            let next = sequence.get().checked_add(1)?;
+        let request = std::rc::Rc::new(move |kind: u8, path: &str| -> Option<String> {
+            if path.len() > 2048 || path.trim().is_empty() || sequence.get() >= 16 {
+                return None;
+            }
+            let next = sequence.get() + 1;
             sequence.set(next);
+            let mut data = vec![kind];
+            data.extend_from_slice(path.as_bytes());
             ipc::send_numbered(
                 &mut io::stdout().lock(),
                 id,
                 Kind::ModuleRequest,
                 next,
-                path.as_bytes(),
+                &data,
             )
             .ok()?;
             let bytes = replies
@@ -85,8 +104,33 @@ impl Runtime {
             std::str::from_utf8(ipc::numbered(&bytes, next).ok()?)
                 .ok()
                 .map(String::from)
-        })
-        .map_err(|_| Error::Size)?;
+        });
+        for (node, path) in sheets {
+            if let Some(css) = request(2, &path) {
+                document.set_sheet(node, css);
+            }
+        }
+        if scripts.is_empty() {
+            return Ok(Self::Static(document));
+        }
+        scripts.sort_by_key(|s| s.0);
+        let scripts = scripts
+            .into_iter()
+            .map(|(_, module, node, src)| {
+                let inline = if src.is_none() {
+                    document
+                        .children(node)
+                        .filter_map(|c| document.text(c))
+                        .collect::<String>()
+                } else {
+                    String::new()
+                };
+                (module, src, inline)
+            })
+            .collect::<Vec<_>>();
+        let imports = request.clone();
+        let mut realm =
+            Realm::with_modules(move |path| imports(0, path)).map_err(|_| Error::Size)?;
         let calls = std::cell::Cell::new(0u32);
         realm.attach(document).map_err(|_| Error::Size)?;
         realm
@@ -143,8 +187,14 @@ impl Runtime {
                 .is_ok()
             })
             .map_err(|_| Error::Size)?;
-        scripts.sort_by_key(|(module, _)| *module);
-        for (module, source) in scripts {
+        for (module, src, inline) in scripts {
+            let source = match src {
+                Some(path) => match request(1, &path) {
+                    Some(text) if !text.is_empty() => text,
+                    _ => continue,
+                },
+                None => inline,
+            };
             // A script that throws must not take the page down, as in any browser.
             // A script stopped by a resource limit still fails the document.
             let result = if module {
@@ -195,6 +245,7 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
                 id,
                 &[
                     Kind::Viewport,
+                    Kind::Activate,
                     Kind::ModuleSource,
                     Kind::StorageReply,
                     Kind::FetchReply,
@@ -211,6 +262,11 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
                         if tx.try_send(Input::WebAuthn(bytes)).is_err() {
                             break;
                         }
+                    }
+                    Kind::Activate => {
+                        let Some((w,id))=bytes.split_first_chunk::<4>() else {break;};
+                        let Ok(id)=id.try_into() else {break;};
+                        if tx.try_send(Input::Activate(f32::from_le_bytes(*w),u32::from_le_bytes(id))).is_err(){break;}
                     }
                     Kind::Viewport => {
                         let Ok(raw) = bytes.try_into() else { break };
@@ -237,9 +293,37 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
         })?;
     let mut runtime = Runtime::start(doc, allow, id, replies, storage_rx)?;
     send(&mut io::stdout().lock(), id, Kind::ModuleRequest, &[])?;
-    let mut article = runtime.read(Document::article)?;
+    let mut article = runtime.read(|doc| {
+        let mut article = doc.article();
+        if article.heading.is_empty()
+            && let Some(title) = doc.find("title")
+        {
+            article.heading = doc
+                .children(title)
+                .filter_map(|n| doc.text(n))
+                .collect::<String>()
+                .trim()
+                .to_owned();
+        }
+        if article.paragraphs.is_empty() && !article.heading.is_empty() {
+            let mut stack = vec![doc.root()];
+            while let Some(node) = stack.pop() {
+                if doc.name(node).is_some_and(|n| &*n.local == "meta")
+                    && doc
+                        .attr(node, "name")
+                        .is_some_and(|n| n.eq_ignore_ascii_case("description"))
+                    && let Some(desc) = doc.attr(node, "content")
+                {
+                    article.paragraphs.push(desc.chars().take(600).collect());
+                    break;
+                }
+                stack.extend(doc.children(node));
+            }
+        }
+        article
+    })?;
     if article.heading.is_empty() {
-        article.heading = "Trang cục bộ".into();
+        article.heading = "Trang web".into();
     }
     if article.paragraphs.is_empty() {
         article.paragraphs.push(" ".into());
@@ -260,11 +344,16 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
         .filter(|l| l.len() <= 2048)
         .take(64);
     for field in [heading, body].into_iter().chain(links) {
+        if payload.len() + 4 + field.len() > 262144 {
+            break;
+        }
         payload.extend((field.len() as u32).to_le_bytes());
         payload.extend(field.as_bytes());
     }
     send(&mut io::stdout().lock(), id, Kind::Article, &payload)?;
     let mut runs = 0;
+    let mut controls=std::collections::HashMap::<engine::dom::Handle,u32>::new();
+    let mut next_action=0u32;
     loop {
         let width = if let Some(at) = runtime.deadline() {
             match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -287,7 +376,26 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
         } else {
             break;
         };
+        let mut navigation=String::new();
         let width = match width {
+            Input::Activate(w,id)=>{
+                if let Some((&node,_))=controls.iter().find(|&(_,token)|*token==id) {
+                    let allowed=match &mut runtime {
+                        Runtime::Static(_)=>true,
+                        Runtime::Script(r)=>match r.click(node) {
+                            Ok(ok)=>ok,
+                            Err(e) if otherwise_script::is_fatal(&e)=>return Err(Error::Size),
+                            Err(_)=>false,
+                        }
+                    };
+                    if allowed {
+                        navigation=runtime.read(|doc|{
+                            doc.name(node).filter(|n| &*n.local=="a").and_then(|_|doc.attr(node,"href")).filter(|href|href.len()<=4096).unwrap_or_default().to_owned()
+                        })?;
+                    }
+                }
+                w
+            }
             Input::Viewport(w) => w,
             Input::Fetch(data) => {
                 let Runtime::Script(r) = &mut runtime else {
@@ -314,9 +422,14 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
                 continue;
             }
         };
-        let list = runtime
-            .read(|doc| engine::paint::build(doc, width))?
-            .ok_or(Error::Size)?;
+        let mut current=std::collections::HashMap::new();
+        let list=runtime.read(|doc|engine::paint::build_interactive(doc,width,|node|{
+            *current.entry(node).or_insert_with(|| controls.get(&node).copied().unwrap_or_else(||{
+                next_action=next_action.saturating_add(1);
+                next_action
+            }))
+        }))?.ok_or(Error::Size)?;
+        controls=current;
         let timers = runtime.deadline().is_some()
             || matches!(&runtime, Runtime::Script(r) if r.fetching() || r.webauthn_pending());
         let media = matches!(&runtime, Runtime::Script(r) if r.media_active());
@@ -327,6 +440,8 @@ pub fn run(id: Identity, source: &str, allow: bool, cosmetics: &str) -> Result<(
             encoded = crate::frame::encode(&list);
         }
         let mut bytes = vec![u8::from(timers) | (u8::from(media) << 1)];
+        bytes.extend((navigation.len() as u16).to_le_bytes());
+        bytes.extend(navigation.as_bytes());
         bytes.extend(encoded);
         send(&mut io::stdout().lock(), id, Kind::Frame, &bytes)?;
     }

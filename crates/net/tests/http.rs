@@ -104,10 +104,13 @@ fn declared_latin1_documents_are_decoded() {
 
 #[test]
 fn body_limit() {
+    let complete = "x".repeat(1 << 20) + "<p>Hết trang</p>";
+    let (url, task) = server(vec![ok(&complete)]);
+    assert_eq!(Broker::new().get(&url).unwrap().html, complete);
+    task.join().unwrap();
     let big = "x".repeat(otherwise_net::MAX_DOCUMENT + 1);
     let (url, server) = server(vec![ok(&big)]);
-    let page = Broker::new().get(&url).unwrap();
-    assert_eq!(page.html.len(), otherwise_net::MAX_DOCUMENT);
+    assert_eq!(Broker::new().get(&url).unwrap_err(), Error::Body);
     server.join().unwrap();
 }
 
@@ -282,4 +285,15 @@ fn cors_preflight_and_credential_checks() {
             .collect::<Vec<_>>(),
         ["GET", "OPTIONS", "GET", "OPTIONS", "GET", "OPTIONS"]
     );
+}
+
+#[test]
+fn public_navigation_is_not_a_subresource_grant() {
+    let base="https://example.com/articles/";
+    assert_eq!(otherwise_net::navigation_target(base,"../next").as_deref(),Some("https://example.com/next"));
+    assert_eq!(otherwise_net::navigation_target(base,"//news.example.org/").as_deref(),Some("https://news.example.org/"));
+    assert!(otherwise_net::resolve_link(base,"//news.example.org/").is_none());
+    for target in ["javascript:alert(1)","file:///private","https://127.0.0.1/","http://127.0.0.1/","https://user@example.com/"] {
+        assert!(otherwise_net::navigation_target(base,target).is_none());
+    }
 }
